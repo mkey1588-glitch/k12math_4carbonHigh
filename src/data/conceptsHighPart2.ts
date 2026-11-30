@@ -800,8 +800,8 @@ export const HIGH_CONCEPTS_PART2: ConceptNode[] = [
     },
     anim2D: {
       mode: 'riemann-accumulator',
-      title: 'Riemann Rectangle Refiner & Fundamental Theorem Accumulator',
-      caption: 'Increase rectangle count N from 2 to 60 and compare Riemann Sum against exact F(b) − F(a)!',
+      title: 'Midpoint Riemann Sum Explorer: f(x) = 3x² on [0, 2] (2 to 60 Rectangles)',
+      caption: 'Adjust Rectangle Count (N) from 2 to 60 for f(x) = 3x² on [0, 2] and compare the Midpoint Riemann Sum approximation against the exact FTC result F(2) − F(0) = 8.',
     },
     challenges: [
       {

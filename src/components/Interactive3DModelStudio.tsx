@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ConceptNode } from '../types/curriculum';
 import { soundEngine } from '../audio/soundEngine';
@@ -13,6 +13,9 @@ export const Interactive3DModelStudio: React.FC<Interactive3DModelStudioProps> =
   node,
   onInteract,
 }) => {
+  const paramAId = useId();
+  const paramBId = useId();
+  const paramCId = useId();
   const { lab3D } = node;
   const [paramA, setParamA] = useState<number>(lab3D.defaultParamA);
   const [paramB, setParamB] = useState<number>(lab3D.defaultParamB);
@@ -44,7 +47,12 @@ export const Interactive3DModelStudio: React.FC<Interactive3DModelStudioProps> =
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 200);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      return;
+    }
     renderer.setSize(w, h);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(renderer.domElement);
@@ -1102,10 +1110,11 @@ export const Interactive3DModelStudio: React.FC<Interactive3DModelStudioProps> =
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 prism-panel rounded-xl p-3">
         <div className="flex flex-col gap-1">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-300 font-medium">{lab3D.paramALabel}</span>
+            <label htmlFor={paramAId} className="text-slate-300 font-medium">{lab3D.paramALabel}</label>
             <span className="font-mono-tech font-bold text-amber-300">{paramA}</span>
           </div>
           <input
+            id={paramAId}
             type="range"
             className="prism-slider w-full"
             min={lab3D.paramAMin}
@@ -1123,10 +1132,11 @@ export const Interactive3DModelStudio: React.FC<Interactive3DModelStudioProps> =
 
         <div className="flex flex-col gap-1">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-300 font-medium">{lab3D.paramBLabel}</span>
+            <label htmlFor={paramBId} className="text-slate-300 font-medium">{lab3D.paramBLabel}</label>
             <span className="font-mono-tech font-bold text-cyan-300">{paramB}</span>
           </div>
           <input
+            id={paramBId}
             type="range"
             className="prism-slider w-full"
             min={lab3D.paramBMin}
@@ -1145,10 +1155,11 @@ export const Interactive3DModelStudio: React.FC<Interactive3DModelStudioProps> =
         {lab3D.paramCLabel ? (
           <div className="flex flex-col gap-1">
             <div className="flex justify-between text-xs">
-              <span className="text-slate-300 font-medium">{lab3D.paramCLabel}</span>
+              <label htmlFor={paramCId} className="text-slate-300 font-medium">{lab3D.paramCLabel}</label>
               <span className="font-mono-tech font-bold text-emerald-300">{paramC}</span>
             </div>
             <input
+              id={paramCId}
               type="range"
               className="prism-slider w-full"
               min={lab3D.paramCMin ?? 0}

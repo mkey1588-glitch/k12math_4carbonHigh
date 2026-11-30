@@ -849,6 +849,10 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
           target: 8,
           tolerance: 0,
           livePreviewFormula: '{v}/12 vs target 2/3',
+          lowDiagnostic:
+            '{v}/12 is below 2/3 because each 1/3 equals 4/12, so 4/12 is only 1/3 (half the needed 8/12).',
+          highDiagnostic:
+            '{v}/12 exceeds 2/3 (8/12) because two 1/3 slices equal 2 × 4 = 8 twelfths.',
         },
         scaffoldHints: {
           explorer: 'Cut 12 marks into 3 equal groups—each third is 4 marks! So 2 thirds is 4 + 4 = 8 marks!',
@@ -857,6 +861,36 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
           theorist: 'Equivalence class scaling: (2, 3) ~ 4·(2, 3) = (8, 12).',
         },
         deepWhyExplanation: 'Splitting thirds into 4 sub-parts each turns 3rds into 12ths, scaling 2 slices to 2 × 4 = 8 twelfths.',
+      },
+      {
+        id: 'g3f-ch-3',
+        title: 'Harmonic Measure Calibration',
+        storyContext: 'Composer Lyra sustains a chime chord for 3/4 of a measure, and her rhythm sequencer subdivides each whole measure into 16 equal 1/16th beats!',
+        prompt: 'Dial how many 1/16th beats equal exactly 3/4 of a measure!',
+        formulaHintLatex: '\\frac{3}{4} = \\frac{\\text{?}}{16}',
+        mode: 'slider-target',
+        sliderConfig: {
+          label: 'Sixteenths of a Measure',
+          unit: '/ 16',
+          min: 1,
+          max: 16,
+          step: 1,
+          initial: 6,
+          target: 12,
+          tolerance: 0,
+          livePreviewFormula: '{v}/16 vs target 3/4',
+          lowDiagnostic:
+            '{v}/16 is below 3/4 because each 1/4 equals 4/16, so three fourths requires 3 × 4 = 12 sixteenths.',
+          highDiagnostic:
+            '{v}/16 exceeds 3/4 (12/16) because three 1/4 beats equal 3 × 4 = 12 sixteenths.',
+        },
+        scaffoldHints: {
+          explorer: 'Split 16 beats into 4 equal quarters—each quarter has 4 beats! Three quarters is 4 + 4 + 4 = 12 beats!',
+          builder: 'Each 1/4 beat subdivides into four 1/16th beats, so 3/4 equals 3 × 4 = 12 sixteenths.',
+          architect: 'Multiply numerator and denominator by 4/4: (3 × 4)/(4 × 4) = 12/16.',
+          theorist: 'Rational equivalence scaling: (3, 4) ~ 4·(3, 4) = (12, 16).',
+        },
+        deepWhyExplanation: 'Subdividing fourths into 4 equal parts each creates 16ths, scaling 3 fourths to 3 × 4 = 12 sixteenths (12/16 = 3/4).',
       },
       {
         id: 'g3f-ch-2',

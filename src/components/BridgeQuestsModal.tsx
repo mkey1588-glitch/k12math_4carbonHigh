@@ -1,17 +1,32 @@
 import React, { useState } from 'react';
-import { BRIDGE_QUESTS, CONCEPT_MAP } from '../data/dependencyGraph';
+import {
+  BRIDGE_QUESTS,
+  CONCEPT_MAP,
+  isNodeUnlocked,
+} from '../data/dependencyGraph';
 import { MathFormula } from './MathFormula';
 import { soundEngine } from '../audio/soundEngine';
-import { CheckCircle2, Sparkles, Trophy, ArrowUpRight, AlertCircle } from 'lucide-react';
+import {
+  CheckCircle2,
+  Sparkles,
+  Trophy,
+  ArrowUpRight,
+  AlertCircle,
+  Lock,
+} from 'lucide-react';
 
 interface BridgeQuestsViewProps {
   completedBridgeQuests: string[];
+  assessedNodeIds: ReadonlySet<string>;
+  sandboxUnlockAll: boolean;
   onSolveQuest: (questId: string, reward: number) => void;
-  onOpenNode: (nodeId: string) => void;
+  onOpenNode: (nodeId: string, triggerEl?: HTMLElement | null) => void;
 }
 
 export const BridgeQuestsView: React.FC<BridgeQuestsViewProps> = ({
   completedBridgeQuests,
+  assessedNodeIds,
+  sandboxUnlockAll,
   onSolveQuest,
   onOpenNode,
 }) => {
@@ -23,7 +38,7 @@ export const BridgeQuestsView: React.FC<BridgeQuestsViewProps> = ({
   const chosenIdx = pickedOption[activeQuest.id];
 
   return (
-    <div className="w-full h-full pt-20 pb-4 px-3 md:px-6 flex flex-col md:flex-row gap-4 overflow-hidden">
+    <div className="w-full h-full pt-16 pb-4 px-3 md:px-6 flex flex-col md:flex-row gap-4 overflow-hidden">
       {/* Left Quest List */}
       <div className="w-full md:w-[270px] lg:w-[350px] prism-panel rounded-2xl p-4 flex flex-col gap-3 overflow-y-auto">
         <div className="shrink-0">
@@ -44,6 +59,7 @@ export const BridgeQuestsView: React.FC<BridgeQuestsViewProps> = ({
               <button
                 key={q.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => {
                   soundEngine.playClick();
                   setSelectedQuestId(q.id);
@@ -88,28 +104,39 @@ export const BridgeQuestsView: React.FC<BridgeQuestsViewProps> = ({
           {activeQuest.title}
         </h3>
 
-        {/* Connected K-12 Nodes Chain */}
+        {/* Connected K-12 Nodes Chain (uses shared strict prerequisite predicate) */}
         <div className="flex flex-wrap items-center gap-2">
           {activeQuest.connectedNodeIds.map((nid, idx) => {
             const cNode = CONCEPT_MAP.get(nid);
             if (!cNode) return null;
+            const unlocked = isNodeUnlocked(cNode.id, assessedNodeIds, sandboxUnlockAll);
             return (
               <React.Fragment key={nid}>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
                     soundEngine.playNodeSelect(cNode.gradeOrder);
-                    onOpenNode(cNode.id);
+                    onOpenNode(cNode.id, e.currentTarget);
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-cyan-500/35 hover:border-cyan-300 text-xs font-semibold text-cyan-100 transition cursor-pointer"
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                    unlocked
+                      ? 'bg-slate-900/90 border-cyan-500/35 hover:border-cyan-300 text-cyan-100'
+                      : 'bg-slate-900/90 border-amber-500/40 hover:border-amber-300 text-amber-200'
+                  }`}
                 >
                   <span>
                     {cNode.gradeLabel}: {cNode.title}
                   </span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-cyan-300" />
+                  {unlocked ? (
+                    <ArrowUpRight className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  )}
                 </button>
                 {idx < activeQuest.connectedNodeIds.length - 1 ? (
-                  <span className="text-amber-400 font-bold">→</span>
+                  <span className="text-amber-400 font-bold" aria-hidden="true">
+                    →
+                  </span>
                 ) : null}
               </React.Fragment>
             );

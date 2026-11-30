@@ -7,17 +7,21 @@ import {
   getDirectUnlocks,
   getFullAncestry,
   getFullDescendants,
+  isNodeUnlocked,
 } from '../data/dependencyGraph';
 import { REALMS, STRANDS } from '../data/realmsAndStrands';
 import { MathStrandId, RealmId, DependencyRelationType } from '../types/curriculum';
 import { MathFormula } from './MathFormula';
+import { UnmetPrerequisitesList } from './UnmetPrerequisitesPanel';
 import { soundEngine } from '../audio/soundEngine';
-import { ArrowRight, GitBranch, Compass, Play, Star, Sparkles } from 'lucide-react';
+import { ArrowRight, GitBranch, Compass, Lock, Play, Sparkles } from 'lucide-react';
 
 interface DependencyDAGExplorerProps {
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string) => void;
-  onEnterChamber: (nodeId: string) => void;
+  onEnterChamber: (nodeId: string, triggerEl?: HTMLElement | null) => void;
+  assessedNodeIds: ReadonlySet<string>;
+  sandboxUnlockAll: boolean;
   getNodeStars: (nodeId: string, challengeIds: string[]) => number;
 }
 
@@ -58,6 +62,8 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
   selectedNodeId,
   onSelectNode,
   onEnterChamber,
+  assessedNodeIds,
+  sandboxUnlockAll,
   getNodeStars,
 }) => {
   const activeId = selectedNodeId || 'g9-quadratics-parabolas';
@@ -68,8 +74,12 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
   const descendants = useMemo(() => getFullDescendants(activeNode.id), [activeNode.id]);
   const directIn = useMemo(() => getDirectPrerequisites(activeNode.id), [activeNode.id]);
   const directOut = useMemo(() => getDirectUnlocks(activeNode.id), [activeNode.id]);
+  const activeUnlocked = isNodeUnlocked(
+    activeNode.id,
+    assessedNodeIds,
+    sandboxUnlockAll
+  );
 
-  // Compute deterministic 2D SVG coordinates for every node based on gradeOrder (X) and strand row (Y)
   const layout = useMemo(() => {
     const posMap = new Map<string, { x: number; y: number }>();
     const strandCounts = new Map<string, number>();
@@ -88,7 +98,7 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
   }, []);
 
   return (
-    <div className="w-full h-full pt-20 pb-4 px-3 md:px-5 flex flex-col md:flex-row gap-4 overflow-hidden">
+    <div className="w-full h-full pt-16 pb-4 px-3 md:px-5 flex flex-col md:flex-row gap-4 overflow-hidden">
       {/* Left/Main Interactive SVG Curriculum Dependency Matrix */}
       <div className="flex-1 prism-panel rounded-2xl p-4 flex flex-col min-h-0 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
@@ -98,21 +108,22 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
               K–12 Logical Dependency & Cross-Strand Matrix
             </h2>
             <p className="text-xs text-slate-400">
-              Click any node to trace its complete Kindergarten-to-Calculus ancestral tree ({DEPENDENCY_EDGES.length} logical bridges).
+              Click or focus any node to trace its complete Kindergarten-to-Calculus ancestral tree ({DEPENDENCY_EDGES.length} logical links).
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]" role="group" aria-label="Filter link types">
             {(['all', 'prerequisite', 'generalization', 'geometric-algebraic-bridge', 'inverse-duality'] as const).map(
               (rel) => (
                 <button
                   key={rel}
                   type="button"
+                  aria-pressed={relationFilter === rel}
                   onClick={() => {
                     soundEngine.playClick();
                     setRelationFilter(rel);
                   }}
-                  className={`px-2.5 py-1 rounded-lg border transition ${
+                  className={`px-2.5 py-1 rounded-lg border transition cursor-pointer ${
                     relationFilter === rel
                       ? 'bg-amber-400/20 border-amber-300 text-amber-200 font-semibold'
                       : 'bg-slate-900/70 border-slate-700/70 text-slate-400 hover:text-slate-200'
@@ -135,6 +146,7 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
           <svg
             viewBox="0 0 1095 585"
             className="w-full min-w-[740px] h-full min-h-[440px]"
+            aria-label="K–12 Curriculum Dependency Graph"
           >
             <defs>
               <marker
@@ -268,7 +280,7 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
                   strokeWidth={width}
                   strokeOpacity={opacity}
                   strokeDasharray={
-                    edge.type === 'geometric-algebraic-bridge' ? '5 3' : undefined
+                    edge.type !== 'prerequisite' ? '5 3' : undefined
                   }
                   markerEnd={
                     isIncomingChain
@@ -288,6 +300,7 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
               const isSelected = node.id === activeNode.id;
               const isAnc = ancestors.has(node.id);
               const isDesc = descendants.has(node.id);
+              const unlocked = isNodeUnlocked(node.id, assessedNodeIds, sandboxUnlockAll);
               const stars = getNodeStars(
                 node.id,
                 node.challenges.map((c) => c.id)
@@ -301,16 +314,26 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
                 ? '#fbbf24'
                 : node.accentColor;
 
-              const nodeOpacity = isSelected || isAnc || isDesc ? 1 : 0.42;
+              const nodeOpacity = isSelected || isAnc || isDesc ? 1 : 0.48;
 
               return (
                 <g
                   key={node.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${node.gradeLabel}: ${node.title}${unlocked ? '' : ' (Locked)'}`}
                   transform={`translate(${p.x}, ${p.y})`}
                   style={{ cursor: 'pointer', opacity: nodeOpacity }}
                   onClick={() => {
                     soundEngine.playNodeSelect(node.gradeOrder);
                     onSelectNode(node.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      soundEngine.playNodeSelect(node.gradeOrder);
+                      onSelectNode(node.id);
+                    }
                   }}
                 >
                   {isSelected ? (
@@ -353,7 +376,11 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
                     fontSize="8.5"
                     fontWeight="600"
                   >
-                    {stars > 0 ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}` : node.code}
+                    {!unlocked
+                      ? '🔒 Locked'
+                      : stars > 0
+                      ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}`
+                      : node.code}
                   </text>
                 </g>
               );
@@ -362,8 +389,8 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
         </div>
       </div>
 
-      {/* Right Inspector: Selected Node Lineage & Explicit Bridge Insights */}
-      <div className="w-full md:w-[300px] lg:w-[380px] prism-panel-gold rounded-2xl p-4 flex flex-col min-h-0 overflow-y-auto">
+      {/* Right Inspector: Selected Node Lineage, Strict Gate Status & Explicit Bridge Insights */}
+      <div className="w-full md:w-[310px] lg:w-[390px] prism-panel-gold rounded-2xl p-4 flex flex-col min-h-0 overflow-y-auto">
         <div className="shrink-0 flex items-start justify-between gap-2">
           <div>
             <span className="text-[11px] font-mono-tech uppercase tracking-wider text-amber-300">
@@ -375,20 +402,49 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
               soundEngine.playClick(1.15);
-              onEnterChamber(activeNode.id);
+              onEnterChamber(activeNode.id, e.currentTarget);
             }}
-            className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-bold text-xs shadow-lg hover:brightness-110 transition cursor-pointer"
+            className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs shadow-lg transition cursor-pointer ${
+              activeUnlocked
+                ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 hover:brightness-110'
+                : 'bg-slate-800 border border-amber-400/50 text-amber-200 hover:border-amber-300'
+            }`}
           >
-            <Play className="w-3.5 h-3.5 fill-slate-950" />
-            Enter Lab
+            {activeUnlocked ? (
+              <>
+                <Play className="w-3.5 h-3.5 fill-slate-950" />
+                <span>Enter Lab</span>
+              </>
+            ) : (
+              <>
+                <Lock className="w-3.5 h-3.5" />
+                <span>Locked</span>
+              </>
+            )}
           </button>
         </div>
 
         <div className="shrink-0 mt-2.5 px-3 py-3 rounded-xl bg-slate-950/70 border border-slate-800 text-center overflow-x-auto">
           <MathFormula latex={activeNode.keyEquationLatex} className="text-amber-200 text-xs" />
         </div>
+
+        {!activeUnlocked ? (
+          <div className="shrink-0 mt-3">
+            <UnmetPrerequisitesList
+              node={activeNode}
+              assessedNodeIds={assessedNodeIds}
+              compact
+              onRouteToNode={(prereqId, triggerEl) => {
+                onSelectNode(prereqId);
+                if (isNodeUnlocked(prereqId, assessedNodeIds, sandboxUnlockAll)) {
+                  onEnterChamber(prereqId, triggerEl);
+                }
+              }}
+            />
+          </div>
+        ) : null}
 
         <div className="shrink-0 grid grid-cols-2 gap-2 mt-3 text-center">
           <div className="rounded-xl bg-cyan-950/40 border border-cyan-500/30 p-2">
@@ -405,7 +461,7 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
         <div className="mt-4">
           <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5 mb-2">
             <Compass className="w-3.5 h-3.5" />
-            Built Upon ({directIn.length} Direct Foundations)
+            Built Upon ({directIn.length} Incoming Links)
           </h4>
           {directIn.length === 0 ? (
             <div className="text-xs text-slate-400 italic bg-slate-900/50 rounded-xl p-2.5 border border-slate-800">
@@ -418,13 +474,14 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
                 if (!fromNode) return null;
                 const badge = RELATION_BADGES[edge.type];
                 return (
-                  <div
+                  <button
                     key={edge.from}
+                    type="button"
                     onClick={() => {
                       soundEngine.playNodeSelect(fromNode.gradeOrder);
                       onSelectNode(fromNode.id);
                     }}
-                    className="p-2.5 rounded-xl bg-slate-900/75 border border-cyan-500/25 hover:border-cyan-400/70 transition cursor-pointer"
+                    className="w-full text-left p-2.5 rounded-xl bg-slate-900/75 border border-cyan-500/25 hover:border-cyan-400/70 transition cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-cyan-200">
@@ -442,7 +499,7 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
                     <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
                       {edge.bridgeInsight}
                     </p>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -453,7 +510,7 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
         <div className="mt-4">
           <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5 mb-2">
             <Sparkles className="w-3.5 h-3.5" />
-            Powers & Unlocks ({directOut.length} Direct Bridges)
+            Powers & Unlocks ({directOut.length} Outgoing Links)
           </h4>
           {directOut.length === 0 ? (
             <div className="text-xs text-slate-400 italic bg-slate-900/50 rounded-xl p-2.5 border border-slate-800">
@@ -466,13 +523,14 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
                 if (!toNode) return null;
                 const badge = RELATION_BADGES[edge.type];
                 return (
-                  <div
+                  <button
                     key={edge.to}
+                    type="button"
                     onClick={() => {
                       soundEngine.playNodeSelect(toNode.gradeOrder);
                       onSelectNode(toNode.id);
                     }}
-                    className="p-2.5 rounded-xl bg-slate-900/75 border border-amber-500/25 hover:border-amber-400/70 transition cursor-pointer"
+                    className="w-full text-left p-2.5 rounded-xl bg-slate-900/75 border border-amber-500/25 hover:border-amber-400/70 transition cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-amber-200 flex items-center gap-1">
@@ -491,7 +549,7 @@ export const DependencyDAGExplorer: React.FC<DependencyDAGExplorerProps> = ({
                     <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
                       {edge.bridgeInsight}
                     </p>
-                  </div>
+                  </button>
                 );
               })}
             </div>

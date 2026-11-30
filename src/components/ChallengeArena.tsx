@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { CognitiveStageId, ConceptNode } from '../types/curriculum';
 import { COGNITIVE_STAGES } from '../data/realmsAndStrands';
 import { MathFormula } from './MathFormula';
@@ -28,6 +28,9 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
   streak,
   onResult,
 }) => {
+  const slider1Id = useId();
+  const slider2Id = useId();
+
   const [activeIdx, setActiveIdx] = useState<number>(0);
   const challenge = node.challenges[activeIdx] || node.challenges[0];
 
@@ -70,10 +73,18 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
     } else {
       const parts: string[] = [];
       if (!ok1) {
+        const isLow = val1 < cfg.target;
+        const customDetail = isLow
+          ? cfg.lowDiagnostic?.replaceAll('{v}', String(val1))
+          : cfg.highDiagnostic?.replaceAll('{v}', String(val1));
         parts.push(
-          `${cfg.label} (${val1}) is ${
-            val1 < cfg.target ? 'too low' : 'too high'
-          }`
+          customDetail
+            ? `${cfg.label} (${val1}${cfg.unit ? ` ${cfg.unit}` : ''}) is ${
+                isLow ? 'too low' : 'too high'
+              } — ${customDetail}`
+            : `${cfg.label} (${val1}${cfg.unit ? ` ${cfg.unit}` : ''}) is ${
+                isLow ? 'too low' : 'too high'
+              } (adjust ${isLow ? 'upward' : 'downward'} toward the target relation)`
         );
       }
       if (!ok2 && cfg.secondaryLabel && cfg.secondaryTarget !== undefined) {
@@ -111,11 +122,13 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
       .replaceAll('{v2}', String(val2));
   };
 
+  const alreadyCompleted = completedChallenges.includes(challenge.id);
+
   return (
     <div className="flex flex-col gap-4 h-full overflow-y-auto pr-1">
       {/* Challenge Selector Bar + Combo Streak */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Concept challenge trials">
           {node.challenges.map((ch, i) => {
             const solved = completedChallenges.includes(ch.id);
             const active = i === activeIdx;
@@ -123,6 +136,8 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
               <button
                 key={ch.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => {
                   soundEngine.playClick();
                   setActiveIdx(i);
@@ -179,14 +194,15 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
             <div className="rounded-xl bg-slate-950/75 border border-cyan-500/30 p-4 space-y-4">
               <div>
                 <div className="flex justify-between text-sm mb-1.5">
-                  <span className="font-semibold text-slate-200">
+                  <label htmlFor={slider1Id} className="font-semibold text-slate-200">
                     {challenge.sliderConfig.label}
-                  </span>
+                  </label>
                   <span className="font-mono-tech font-bold text-amber-300 text-base">
                     {val1} {challenge.sliderConfig.unit}
                   </span>
                 </div>
                 <input
+                  id={slider1Id}
                   type="range"
                   min={challenge.sliderConfig.min}
                   max={challenge.sliderConfig.max}
@@ -204,14 +220,15 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
               {challenge.sliderConfig.secondaryLabel ? (
                 <div>
                   <div className="flex justify-between text-sm mb-1.5">
-                    <span className="font-semibold text-slate-200">
+                    <label htmlFor={slider2Id} className="font-semibold text-slate-200">
                       {challenge.sliderConfig.secondaryLabel}
-                    </span>
+                    </label>
                     <span className="font-mono-tech font-bold text-cyan-300 text-base">
                       {val2}
                     </span>
                   </div>
                   <input
+                    id={slider2Id}
                     type="range"
                     min={challenge.sliderConfig.secondaryMin ?? 0}
                     max={challenge.sliderConfig.secondaryMax ?? 10}
@@ -325,6 +342,7 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
         {/* Rich Diagnostic Feedback Banner */}
         {feedback ? (
           <div
+            role="status"
             className={`rounded-xl p-4 border text-xs md:text-sm leading-relaxed ${
               feedback.correct
                 ? 'bg-emerald-950/55 border-emerald-400/60 text-emerald-100'
@@ -335,7 +353,11 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
               {feedback.correct ? (
                 <>
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>Mastery Verified! (+Insight Shards Earned)</span>
+                  <span>
+                    {alreadyCompleted
+                      ? 'Mastery Verified! (One-time assessment reward already recorded)'
+                      : 'Mastery Verified! (+Assessed Star & Insight Shards Earned)'}
+                  </span>
                 </>
               ) : (
                 <>

@@ -110,6 +110,8 @@ export interface InteractiveChallengeQuestion {
     secondaryTarget?: number;
     secondaryTolerance?: number;
     livePreviewFormula: string;
+    lowDiagnostic?: string;
+    highDiagnostic?: string;
   };
   options?: {
     label: string;

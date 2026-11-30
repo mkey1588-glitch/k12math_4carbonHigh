@@ -15,8 +15,8 @@ import { Lock, Sparkles, Star } from 'lucide-react';
 interface Constellation3DProps {
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string) => void;
-  onEnterChamber: (nodeId: string) => void;
-  masteredIds: Set<string>;
+  onEnterChamber: (nodeId: string, triggerEl?: HTMLElement | null) => void;
+  masteredIds: ReadonlySet<string>;
   getNodeStars: (nodeId: string, challengeIds: string[]) => number;
   sandboxUnlockAll: boolean;
   realmFilter: RealmId | 'all';
@@ -114,7 +114,12 @@ export const Constellation3D: React.FC<Constellation3DProps> = ({
 
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 300);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      return;
+    }
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(renderer.domElement);
@@ -603,10 +608,11 @@ export const Constellation3D: React.FC<Constellation3DProps> = ({
             <button
               key={node.id}
               type="button"
-              onClick={() => {
+              tabIndex={-1}
+              onClick={(e) => {
                 soundEngine.playNodeSelect(node.gradeOrder);
                 if (isSelected) {
-                  onEnterChamber(node.id);
+                  onEnterChamber(node.id, e.currentTarget);
                 } else {
                   onSelectNode(node.id);
                 }

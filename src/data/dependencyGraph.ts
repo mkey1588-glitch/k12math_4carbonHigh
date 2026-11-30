@@ -15,6 +15,18 @@ export const CONCEPT_MAP: Map<string, ConceptNode> = new Map(
   ALL_CONCEPTS.map((c) => [c.id, c])
 );
 
+/**
+ * Only explicit Kindergarten entry points start unlocked without prerequisites in Campaign mode.
+ * Every Grade 1–12 node—including all capstones—must declare at least one strict `prerequisite` edge.
+ */
+export const ROOT_CONCEPT_IDS: ReadonlySet<string> = new Set([
+  'k-counting-subitizing',
+]);
+
+export const VALID_CHALLENGE_IDS: ReadonlySet<string> = new Set(
+  ALL_CONCEPTS.flatMap((c) => c.challenges.map((ch) => ch.id))
+);
+
 export const DEPENDENCY_EDGES: DependencyEdge[] = [
   // K-2 Foundations
   {
@@ -70,21 +82,21 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
   {
     from: 'g3-multiplication-area',
     to: 'g5-decimals-volume',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: 'Dimensional Extrusion (2D → 3D)',
     bridgeInsight: 'Stacking h layers of a 2D Grade 3 Base Area (ℓ × w) extrudes flat area into 3D Volume V = (ℓ × w) × h.',
   },
   {
     from: 'g3-unit-fractions',
     to: 'g5-decimals-volume',
-    type: 'geometric-algebraic-bridge',
+    type: 'prerequisite',
     sharedInvariant: 'Rational Powers-of-10 Equivalence',
     bridgeInsight: 'Decimals ARE special fractions whose denominators are powers of 10: 0.3 = 3/10 = 30/100 = 0.30.',
   },
   {
     from: 'g2-arrays-measurement',
     to: 'g5-coordinate-patterns',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: 'Orthogonal Number Lines',
     bridgeInsight: 'Crossing two perpendicular Grade 2 ruler number lines at (0, 0) gives every point in 2D space an ordered (x, y) address.',
   },
@@ -92,7 +104,7 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
   {
     from: 'g3-unit-fractions',
     to: 'g6-ratios-rates',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: 'Multiplicative Scale Invariance',
     bridgeInsight: 'Equivalent fractions (2/3 = 8/12) expand into Part:Part ratios, Unit Rates, and Proportional Percentages.',
   },
@@ -106,7 +118,7 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
   {
     from: 'g1-addition-place-value',
     to: 'g6-integers-numberline',
-    type: 'inverse-duality',
+    type: 'prerequisite',
     sharedInvariant: 'Additive Inverse & Zero-Pairs',
     bridgeInsight: 'Reflecting the whole-number line across 0 creates negative opposites (-a) where a + (-a) = 0, unifying subtraction into addition!',
   },
@@ -155,7 +167,7 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
   {
     from: 'g7-linear-equations',
     to: 'g8-linear-functions',
-    type: 'geometric-algebraic-bridge',
+    type: 'prerequisite',
     sharedInvariant: 'Algebraic Solution = Geometric Intersection',
     bridgeInsight: 'Solving 2x + 6 = 5x on a Grade 7 balance scale pinpoints the exact (x, y) coordinate where two Grade 8 lines cross!',
   },
@@ -182,23 +194,37 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
     bridgeInsight: 'Multiplying (x + 3)(x + 5) and "Completing the Square" use the EXACT same split-rectangle picture as Grade 3’s 13 × 15!',
   },
   {
+    from: 'g7-linear-equations',
+    to: 'g9-quadratics-parabolas',
+    type: 'prerequisite',
+    sharedInvariant: 'Zero-Product & Balance Solving',
+    bridgeInsight: 'Solving factored and vertex-form quadratic equations builds directly on symmetric algebraic equation balancing.',
+  },
+  {
     from: 'g8-linear-functions',
     to: 'g9-quadratics-parabolas',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: 'Linearly Changing Rate → Quadratic Curve',
     bridgeInsight: 'Multiplying two linear factors (x - r₁)(x - r₂) or accumulating linearly changing gravity speed upgrades straight lines to symmetric parabolas.',
   },
   {
     from: 'g6-ratios-rates',
     to: 'g9-exponentials-logs',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: 'Repeated Multiplicative Scaling (×b^x)',
     bridgeInsight: 'Applying a Grade 6 percent scale factor repeatedly step after step births Exponential Growth/Decay y = a · b^x and its inverse, Logarithms!',
   },
   {
+    from: 'g8-linear-functions',
+    to: 'g9-exponentials-logs',
+    type: 'prerequisite',
+    sharedInvariant: 'Additive vs. Multiplicative Rate Contrast',
+    bridgeInsight: 'Comparing constant additive slope (y = mx + b) against constant multiplicative ratio (y = a·b^x) anchors exponential modeling.',
+  },
+  {
     from: 'g6-ratios-rates',
     to: 'g10-similarity-trig-right',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: 'Scale-Invariant Triangle Side Ratios',
     bridgeInsight: 'Similar triangles preserve side ratios under zooming—and sin, cos, tan are simply the permanent dictionary of those Grade 6 ratios!',
   },
@@ -212,7 +238,7 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
   {
     from: 'g5-decimals-volume',
     to: 'g10-circles-proofs-3d',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: 'Cross-Sectional Layer Stacking (V = B·h)',
     bridgeInsight: 'Grade 5’s stacked cargo layers combine with Grade 7’s πr² to give Cylinder Volume πr²h, Cavalieri shearing, and 1/3 Cone Volume!',
   },
@@ -234,7 +260,7 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
   {
     from: 'g10-similarity-trig-right',
     to: 'g11-unit-circle-waves',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: 'Right-Triangle Trig Extended to All Real Angles',
     bridgeInsight: 'Embedding right triangles inside a radius-1 coordinate circle extends sin & cos from 0°–90° to periodic waves across (-∞, +∞)!',
   },
@@ -248,7 +274,7 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
   {
     from: 'g6-integers-numberline',
     to: 'g11-polynomials-complex',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: 'Multiplicative Rotation (×(-1) = 180° → ×i = 90°)',
     bridgeInsight: 'Grade 6’s 180° flip when multiplying by (-1) splits into two 90° quarter-turns when multiplying by i (i² = -1)!',
   },
@@ -283,9 +309,16 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
   {
     from: 'g8-linear-functions',
     to: 'g11-vectors-matrices',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: 'Systems of Linear Equations as Matrix Ax = b',
     bridgeInsight: 'Every Grade 8 two-line intersection system packages into a single matrix equation Ax = b solvable whenever det(A) ≠ 0!',
+  },
+  {
+    from: 'g10-similarity-trig-right',
+    to: 'g11-vectors-matrices',
+    type: 'prerequisite',
+    sharedInvariant: 'Orthogonal Vector Projections & Dot Product',
+    bridgeInsight: 'Decomposing vectors into (||v||cos θ, ||v||sin θ) and testing orthogonality u·v = ||u||||v||cos θ requires right-triangle trigonometry.',
   },
   {
     from: 'g10-circles-proofs-3d',
@@ -297,7 +330,7 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
   {
     from: 'g7-circles-pi-prob',
     to: 'g12-probability-normal',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: 'Experimental Frequency → Continuous Gaussian Density',
     bridgeInsight: 'Grade 7 Plinko/coin experiments converge via the Central Limit Theorem to the smooth Normal Bell Curve (which mysteriously contains √(2π)!).',
   },
@@ -311,7 +344,7 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
   {
     from: 'g8-linear-functions',
     to: 'g12-limits-derivatives',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: 'Secant Δy/Δx → Instantaneous Tangent dy/dx',
     bridgeInsight: 'Zooming in 1,000× on any smooth curve makes it locally straight—turning Grade 8 Slope Δy/Δx into the Calculus Derivative f′(x)!',
   },
@@ -322,6 +355,9 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
     sharedInvariant: 'Peak Optimization via Horizontal Tangent f′(x) = 0',
     bridgeInsight: 'Grade 9’s parabola vertex h = -b/(2a) comes straight from setting the derivative of ax² + bx + c equal to zero: 2ax + b = 0!',
   },
+  // Grade 12 Integral Capstone:
+  // - Descriptive bridge from Grade 3 Area Models (generalization)
+  // - Strict curriculum prerequisites: Grade 10 3D Solids/Cavalieri AND Grade 12 Differential Calculus
   {
     from: 'g3-multiplication-area',
     to: 'g12-integrals-ftc',
@@ -332,16 +368,16 @@ export const DEPENDENCY_EDGES: DependencyEdge[] = [
   {
     from: 'g10-circles-proofs-3d',
     to: 'g12-integrals-ftc',
-    type: 'generalization',
+    type: 'prerequisite',
     sharedInvariant: '3D Cavalieri Slicing → Solids of Revolution ∫ πf(x)² dx',
-    bridgeInsight: 'Integrating circular disks π[f(x)]² dx proves Grade 10’s Cone (⅓πr²h) and Sphere (⁴⁄₃πr³) formulas and finds the volume of ANY spun curve!',
+    bridgeInsight: 'Integrating circular disks π[f(x)]² dx requires Grade 10 cross-sectional Cavalieri slicing to prove Cone (⅓πr²h), Sphere (⁴⁄₃πr³), and general spun volumes!',
   },
   {
     from: 'g12-limits-derivatives',
     to: 'g12-integrals-ftc',
-    type: 'inverse-duality',
+    type: 'prerequisite',
     sharedInvariant: 'Fundamental Theorem of Calculus (Rate ↔ Accumulation)',
-    bridgeInsight: 'Derivatives (instantaneous slope) and Integrals (accumulated area) are exact inverse operations—crowning the entire K-12 journey!',
+    bridgeInsight: 'Evaluating ∫_a^b f(x) dx = F(b) − F(a) requires limits and antiderivatives from Differential Calculus—uniting instantaneous rate and accumulated area!',
   },
 ];
 
@@ -460,8 +496,35 @@ export const BRIDGE_QUESTS: BridgeQuest[] = [
   },
 ];
 
+export const VALID_BRIDGE_QUEST_IDS: ReadonlySet<string> = new Set(
+  BRIDGE_QUESTS.map((q) => q.id)
+);
+
+/** All incoming edges (both strict prerequisites and conceptual bridges). */
 export function getDirectPrerequisites(nodeId: string): DependencyEdge[] {
   return DEPENDENCY_EDGES.filter((e) => e.to === nodeId);
+}
+
+/** Only strict curriculum prerequisites required to unlock `nodeId` in Campaign mode. */
+export function getStrictPrerequisites(nodeId: string): DependencyEdge[] {
+  return DEPENDENCY_EDGES.filter((e) => e.to === nodeId && e.type === 'prerequisite');
+}
+
+/** Returns the declared strict prerequisite ConceptNodes that have not yet been assessed. */
+export function getUnmetPrerequisites(
+  nodeId: string,
+  assessedNodeIds: ReadonlySet<string>
+): ConceptNode[] {
+  if (ROOT_CONCEPT_IDS.has(nodeId)) return [];
+  const strictEdges = getStrictPrerequisites(nodeId);
+  const unmet: ConceptNode[] = [];
+  for (const edge of strictEdges) {
+    if (!assessedNodeIds.has(edge.from)) {
+      const prereqNode = CONCEPT_MAP.get(edge.from);
+      if (prereqNode) unmet.push(prereqNode);
+    }
+  }
+  return unmet;
 }
 
 export function getDirectUnlocks(nodeId: string): DependencyEdge[] {
@@ -498,24 +561,24 @@ export function getFullDescendants(nodeId: string): Set<string> {
   return visited;
 }
 
+/**
+ * Single strict prerequisite predicate shared across 3D Atlas, Topic Directory,
+ * Dependency Matrix, Bridge Quests, and direct Chamber topic jumps.
+ * Never falls back to non-prerequisite bridge edges.
+ */
 export function isNodeUnlocked(
   nodeId: string,
-  masteredIds: Set<string>,
+  assessedNodeIds: ReadonlySet<string>,
   sandboxUnlockAll: boolean
 ): boolean {
-  if (sandboxUnlockAll) return true;
   const node = CONCEPT_MAP.get(nodeId);
   if (!node) return false;
-  // Starter nodes in K-2 or nodes with zero strict prerequisites are open immediately
-  if (node.realm === 'k-2' && node.gradeOrder === 0) return true;
-  const prereqs = DEPENDENCY_EDGES.filter(
-    (e) => e.to === nodeId && e.type === 'prerequisite'
-  );
-  if (prereqs.length === 0) {
-    // Otherwise require at least one incoming link mastered
-    const anyIncoming = DEPENDENCY_EDGES.filter((e) => e.to === nodeId);
-    if (anyIncoming.length === 0) return true;
-    return anyIncoming.some((e) => masteredIds.has(e.from));
+  if (sandboxUnlockAll) return true;
+  if (ROOT_CONCEPT_IDS.has(nodeId)) return true;
+
+  const strictPrereqs = getStrictPrerequisites(nodeId);
+  if (strictPrereqs.length === 0) {
+    return false;
   }
-  return prereqs.every((e) => masteredIds.has(e.from));
+  return strictPrereqs.every((e) => assessedNodeIds.has(e.from));
 }

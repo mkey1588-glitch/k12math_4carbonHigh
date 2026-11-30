@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { CognitiveStageId, ConceptNode } from '../types/curriculum';
 import { COGNITIVE_STAGES, REALMS, STRANDS } from '../data/realmsAndStrands';
 import {
   CONCEPT_MAP,
   getDirectPrerequisites,
   getDirectUnlocks,
+  isNodeUnlocked,
 } from '../data/dependencyGraph';
 import { CognitiveModeSetting } from '../state/useGameState';
 import { MathFormula } from './MathFormula';
@@ -19,6 +20,7 @@ import {
   Film,
   Gamepad2,
   Lightbulb,
+  Lock,
   Sparkles,
   Star,
   X,
@@ -31,11 +33,14 @@ interface ConceptChamberProps {
   cognitiveSetting: CognitiveModeSetting;
   onChangeCognitiveSetting: (mode: CognitiveModeSetting) => void;
   stars: number;
+  participationCount: number;
   completedChallenges: string[];
+  assessedNodeIds: ReadonlySet<string>;
+  sandboxUnlockAll: boolean;
   streak: number;
   onMarkLabExplored: (nodeId: string, kind: '3d' | '2d') => void;
   onChallengeResult: (challengeId: string, correct: boolean) => void;
-  onJumpToNode: (nodeId: string) => void;
+  onJumpToNode: (nodeId: string, triggerEl?: HTMLElement | null) => void;
   onClose: () => void;
 }
 
@@ -46,14 +51,58 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
   cognitiveSetting,
   onChangeCognitiveSetting,
   stars,
+  participationCount,
   completedChallenges,
+  assessedNodeIds,
+  sandboxUnlockAll,
   streak,
   onMarkLabExplored,
   onChallengeResult,
   onJumpToNode,
   onClose,
 }) => {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
   const [activeTab, setActiveTab] = useState<ChamberTab>('lenses');
+
+  useEffect(() => {
+    setActiveTab('lenses');
+  }, [node.id]);
+
+  // Focus dialog close control on open, support Escape & focus trap
+  useEffect(() => {
+    closeBtnRef.current?.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        soundEngine.playClick(0.85);
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
   const effectiveStage: CognitiveStageId =
     cognitiveSetting === 'auto' ? node.nativeStage : cognitiveSetting;
 
@@ -64,9 +113,15 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
 
   return (
     <div className="fixed inset-0 z-[100] bg-slate-950/85 backdrop-blur-xl flex items-center justify-center p-2 md:p-5">
-      <div className="w-full max-w-6xl h-[94vh] prism-panel-gold rounded-3xl flex flex-col overflow-hidden">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-6xl h-[94vh] prism-panel-gold rounded-3xl flex flex-col overflow-hidden"
+      >
         {/* Top Sanctuary Header */}
-        <div className="px-5 py-3.5 border-b border-slate-800/90 bg-slate-950/60 flex flex-wrap items-center justify-between gap-3">
+        <div className="px-4 md:px-5 py-3 border-b border-slate-800/90 bg-slate-950/60 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-col">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-tech">
               <span
@@ -82,11 +137,17 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
               <span className="text-slate-400">{node.code}</span>
               <span style={{ color: strand.color }}>· {strand.name}</span>
             </div>
-            <div className="flex items-center gap-3 mt-0.5">
-              <h2 className="text-lg md:text-2xl font-display font-bold text-white">
+            <div className="flex flex-wrap items-center gap-2.5 mt-0.5">
+              <h2
+                id={titleId}
+                className="text-base sm:text-lg md:text-2xl font-display font-bold text-white"
+              >
                 {node.title}
               </h2>
-              <div className="flex items-center gap-0.5">
+              <div
+                className="flex items-center gap-0.5"
+                aria-label={`Assessed mastery: ${stars} of 3 stars`}
+              >
                 {[1, 2, 3].map((idx) => (
                   <Star
                     key={idx}
@@ -98,14 +159,25 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
                   />
                 ))}
               </div>
+              <span
+                data-testid="chamber-participation-badge"
+                className="text-[10px] font-mono-tech px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-cyan-200"
+              >
+                Labs Participated: {participationCount}/2
+              </span>
             </div>
           </div>
 
-          {/* Live Cognitive Stage Translator Selector */}
+          {/* Live Cognitive Stage Translator Selector + Named Close Control */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 bg-slate-900/90 border border-slate-700/80 rounded-xl p-1 text-[11px]">
+            <div
+              className="flex flex-wrap items-center gap-1 bg-slate-900/90 border border-slate-700/80 rounded-xl p-1 text-[11px]"
+              role="group"
+              aria-label="Cognitive scaffolding stage"
+            >
               <button
                 type="button"
+                aria-pressed={cognitiveSetting === 'auto'}
                 onClick={() => onChangeCognitiveSetting('auto')}
                 className={`px-2 py-1 rounded-lg transition cursor-pointer ${
                   cognitiveSetting === 'auto'
@@ -121,6 +193,7 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
                   <button
                     key={st}
                     type="button"
+                    aria-pressed={cognitiveSetting === st}
                     onClick={() => onChangeCognitiveSetting(st)}
                     className={`px-2 py-1 rounded-lg transition cursor-pointer ${
                       cognitiveSetting === st
@@ -136,22 +209,28 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
             </div>
 
             <button
+              ref={closeBtnRef}
               type="button"
               onClick={() => {
                 soundEngine.playClick(0.85);
                 onClose();
               }}
-              className="p-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:border-rose-400/60 transition cursor-pointer"
-              aria-label="Close Chamber"
+              className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-200 hover:text-white hover:border-rose-400/60 transition flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+              aria-label="Close Concept Chamber"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
+              <span>Close</span>
             </button>
           </div>
         </div>
 
         {/* Multi-Dimensional Mode Switcher */}
-        <div className="px-5 py-2.5 bg-slate-900/65 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="px-4 md:px-5 py-2.5 bg-slate-900/65 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+          <div
+            className="flex flex-wrap items-center gap-1.5 md:gap-2"
+            role="tablist"
+            aria-label="Concept learning dimensions"
+          >
             {(
               [
                 {
@@ -184,19 +263,21 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
                 <button
                   key={tab.id}
                   type="button"
+                  role="tab"
+                  aria-selected={isActive}
                   onClick={() => {
                     soundEngine.playClick(1.05);
                     setActiveTab(tab.id);
                     if (tab.id === '3d') onMarkLabExplored(node.id, '3d');
                     if (tab.id === '2d') onMarkLabExplored(node.id, '2d');
                   }}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                     isActive
                       ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 shadow-md'
                       : 'bg-slate-950/70 border border-slate-800 text-slate-300 hover:border-slate-600 hover:text-white'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
+                  <Icon className="w-4 h-4 shrink-0" />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -267,7 +348,6 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
                     </div>
 
                     <div className="space-y-2 pt-2 border-t border-slate-800/80">
-                      {/* Cognitive Stage Tailored Phrasing */}
                       <div className="rounded-xl bg-cyan-950/35 border border-cyan-500/30 p-2.5 text-xs text-cyan-100">
                         <span className="font-bold text-cyan-300">
                           {COGNITIVE_STAGES[effectiveStage].ageRange} Translation:{' '}
@@ -311,7 +391,7 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
                   ))}
                 </div>
 
-                {/* Interconnected Prerequisites & Unlocks */}
+                {/* Interconnected Prerequisites & Unlocks (governed by shared strict predicate) */}
                 <div className="prism-panel rounded-2xl p-4 space-y-3">
                   <h4 className="text-xs font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
                     <Compass className="w-4 h-4" />
@@ -321,18 +401,29 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
                     {prereqs.map((edge) => {
                       const fromN = CONCEPT_MAP.get(edge.from);
                       if (!fromN) return null;
+                      const fromUnlocked = isNodeUnlocked(
+                        fromN.id,
+                        assessedNodeIds,
+                        sandboxUnlockAll
+                      );
                       return (
                         <button
                           key={edge.from}
                           type="button"
-                          onClick={() => {
+                          onClick={(e) => {
                             soundEngine.playNodeSelect(fromN.gradeOrder);
-                            onJumpToNode(fromN.id);
+                            onJumpToNode(fromN.id, e.currentTarget);
                           }}
                           className="w-full text-left p-2.5 rounded-xl bg-cyan-950/30 border border-cyan-500/30 hover:border-cyan-300 transition cursor-pointer"
                         >
-                          <div className="text-xs font-bold text-cyan-200">
-                            ← Foundation ({fromN.gradeLabel}): {fromN.title}
+                          <div className="text-xs font-bold text-cyan-200 flex items-center justify-between gap-2">
+                            <span>
+                              ← {edge.type === 'prerequisite' ? 'Prerequisite' : 'Bridge'} ({fromN.gradeLabel}):{' '}
+                              {fromN.title}
+                            </span>
+                            {!fromUnlocked ? (
+                              <Lock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                            ) : null}
                           </div>
                           <div className="text-[11px] text-slate-300 mt-0.5">
                             {edge.bridgeInsight}
@@ -344,19 +435,29 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
                     {unlocks.map((edge) => {
                       const toN = CONCEPT_MAP.get(edge.to);
                       if (!toN) return null;
+                      const toUnlocked = isNodeUnlocked(
+                        toN.id,
+                        assessedNodeIds,
+                        sandboxUnlockAll
+                      );
                       return (
                         <button
                           key={edge.to}
                           type="button"
-                          onClick={() => {
+                          onClick={(e) => {
                             soundEngine.playNodeSelect(toN.gradeOrder);
-                            onJumpToNode(toN.id);
+                            onJumpToNode(toN.id, e.currentTarget);
                           }}
                           className="w-full text-left p-2.5 rounded-xl bg-amber-950/30 border border-amber-500/30 hover:border-amber-300 transition cursor-pointer"
                         >
-                          <div className="text-xs font-bold text-amber-200 flex items-center gap-1">
-                            <span>Powers ({toN.gradeLabel}): {toN.title}</span>
-                            <ArrowRight className="w-3 h-3" />
+                          <div className="text-xs font-bold text-amber-200 flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1">
+                              <span>Powers ({toN.gradeLabel}): {toN.title}</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </span>
+                            {!toUnlocked ? (
+                              <Lock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                            ) : null}
                           </div>
                           <div className="text-[11px] text-slate-300 mt-0.5">
                             {edge.bridgeInsight}
