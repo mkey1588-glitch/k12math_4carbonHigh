@@ -1,0 +1,112 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@layer base {
+  :root {
+    --font-display: 'Cinzel', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background: radial-gradient(ellipse at 50% 0%, #0d1638 0%, #050816 65%, #02040a 100%);
+    color: #f1f5f9;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono);
+}
+
+/* 3A Observatory Glass & Gold Trim */
+.prism-panel {
+  background: linear-gradient(165deg, rgba(15, 23, 52, 0.86) 0%, rgba(7, 11, 28, 0.92) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow:
+    0 20px 50px -12px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.09);
+}
+
+.prism-panel-gold {
+  background: linear-gradient(165deg, rgba(24, 28, 56, 0.9) 0%, rgba(10, 14, 34, 0.95) 100%);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  box-shadow:
+    0 0 35px -8px rgba(251, 191, 36, 0.22),
+    0 20px 50px -12px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 0 rgba(253, 224, 71, 0.2);
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.4);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.45);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(251, 191, 36, 0.65);
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 14px rgba(56, 189, 248, 0.25); }
+  50% { box-shadow: 0 0 26px rgba(251, 191, 36, 0.5); }
+}
+
+.animate-float-slow {
+  animation: floatSlow 4s ease-in-out infinite;
+}
+
+.animate-pulse-glow {
+  animation: pulseGlow 3s ease-in-out infinite;
+}
+
+/* Range input styling for 3D & 2D labs */
+input[type="range"].prism-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(51, 65, 85, 0.8);
+  outline: none;
+}
+
+input[type="range"].prism-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #fde047 0%, #f59e0b 100%);
+  border: 2px solid #0f172a;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.7);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+input[type="range"].prism-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+.katex {
+  font-size: 1.05em;
+}
