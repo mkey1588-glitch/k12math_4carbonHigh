@@ -208,11 +208,21 @@ export function validateCurriculumGraph(
             errors.push(`Slider challenge "${ch.id}" starts already solved at initial value.`);
           }
           if (ch.freshTransferVariants) {
+            const seenTitles = new Set<string>([ch.title]);
+            const seenNumberPairs = new Set<string>([
+              `${cfg.target}/${cfg.max}`,
+            ]);
             for (const tx of ch.freshTransferVariants) {
               if (challengeIds.has(tx.id)) {
                 errors.push(`Duplicate transfer variant ID "${tx.id}".`);
               }
               challengeIds.add(tx.id);
+              if (seenTitles.has(tx.title)) {
+                errors.push(
+                  `Duplicate transfer variant context title "${tx.title}" in "${ch.id}".`
+                );
+              }
+              seenTitles.add(tx.title);
               if (
                 tx.sliderConfig.target < tx.sliderConfig.min ||
                 tx.sliderConfig.target > tx.sliderConfig.max
@@ -229,14 +239,13 @@ export function validateCurriculumGraph(
                   `Transfer variant "${tx.id}" starts already solved at initial value.`
                 );
               }
-              if (
-                tx.sliderConfig.target === cfg.target &&
-                tx.sliderConfig.max === cfg.max
-              ) {
+              const pairKey = `${tx.sliderConfig.target}/${tx.sliderConfig.max}`;
+              if (seenNumberPairs.has(pairKey)) {
                 errors.push(
-                  `Transfer variant "${tx.id}" must use different numbers from parent challenge "${ch.id}".`
+                  `Transfer variant "${tx.id}" (${pairKey}) must use different numbers from parent challenge "${ch.id}" and sibling transfer items.`
                 );
               }
+              seenNumberPairs.add(pairKey);
             }
           }
         }

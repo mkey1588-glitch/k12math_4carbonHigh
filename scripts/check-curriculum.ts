@@ -40,9 +40,9 @@ if (fractionSliderTrials.length < 2) {
   process.exit(1);
 }
 for (const trial of fractionSliderTrials) {
-  if (!trial.freshTransferVariants || trial.freshTransferVariants.length === 0) {
+  if (!trial.freshTransferVariants || trial.freshTransferVariants.length < 4) {
     console.error(
-      `❌ Fraction calibration "${trial.id}" is missing fresh equivalent-fraction transfer variants.`
+      `❌ Fraction calibration "${trial.id}" must provide at least 4 distinct transfer calibrations (3 original + >= 1 unseen replacement); found ${trial.freshTransferVariants?.length ?? 0}.`
     );
     process.exit(1);
   }

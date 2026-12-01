@@ -1,4 +1,9 @@
-import { BridgeQuest, ConceptNode, DependencyEdge } from '../types/curriculum';
+import {
+  BridgeQuest,
+  ConceptNode,
+  DependencyEdge,
+  InteractiveChallengeQuestion,
+} from '../types/curriculum';
 import { ELEMENTARY_CONCEPTS } from './conceptsElementary';
 import { MIDDLE_CONCEPTS } from './conceptsMiddle';
 import { HIGH_CONCEPTS_PART1 } from './conceptsHighPart1';
@@ -14,6 +19,24 @@ export const ALL_CONCEPTS: ConceptNode[] = [
 export const CONCEPT_MAP: Map<string, ConceptNode> = new Map(
   ALL_CONCEPTS.map((c) => [c.id, c])
 );
+
+export const CHALLENGE_MAP: ReadonlyMap<string, InteractiveChallengeQuestion> =
+  new Map(
+    ALL_CONCEPTS.flatMap((c) =>
+      c.challenges.map((ch) => [ch.id, ch] as const)
+    )
+  );
+
+/**
+ * Stable IDs of the original 3 transfer variants present in schemaVersion 3 (`0112b33`),
+ * whose per-item attempt histories could not be reconstructed from cursor-only v3 saves.
+ */
+export const ORIGINAL_V3_TRANSFER_IDS_BY_CHALLENGE: Readonly<
+  Record<string, readonly string[]>
+> = {
+  'g3f-ch-1': ['g3f-ch-1-tx1', 'g3f-ch-1-tx2', 'g3f-ch-1-tx3'],
+  'g3f-ch-3': ['g3f-ch-3-tx1', 'g3f-ch-3-tx2', 'g3f-ch-3-tx3'],
+};
 
 /**
  * Only explicit Kindergarten entry points start unlocked without prerequisites in Campaign mode.

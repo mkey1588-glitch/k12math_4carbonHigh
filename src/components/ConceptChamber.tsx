@@ -47,7 +47,14 @@ interface ConceptChamberProps {
   onMarkLabExplored: (nodeId: string, kind: '3d' | '2d') => void;
   onHintOpened: (challengeId: string) => void;
   onSubmitAttempt: (input: ChallengeAttemptInput) => ChallengeTransactionOutcome;
-  onAdvanceTransferVariant: (challengeId: string, variantCount: number) => void;
+  onSelectTransferItem: (
+    challengeId: string,
+    itemId: string
+  ) => ChallengeEvidenceRecord;
+  onAdvanceTransferVariant: (
+    challengeId: string,
+    variantCount?: number
+  ) => string | null;
   onJumpToNode: (nodeId: string, triggerEl?: HTMLElement | null) => void;
   onClose: () => void;
 }
@@ -68,6 +75,7 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
   onMarkLabExplored,
   onHintOpened,
   onSubmitAttempt,
+  onSelectTransferItem,
   onAdvanceTransferVariant,
   onJumpToNode,
   onClose,
@@ -505,6 +513,7 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
               streak={streak}
               onHintOpened={onHintOpened}
               onSubmitAttempt={onSubmitAttempt}
+              onSelectTransferItem={onSelectTransferItem}
               onAdvanceTransferVariant={onAdvanceTransferVariant}
             />
           ) : null}

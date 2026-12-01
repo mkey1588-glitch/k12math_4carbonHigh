@@ -868,7 +868,7 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
             storyContext:
               'Botanist Sol’s herb terrace needs 3/5 of a barrel of rainwater, and the glass sight-gauge is etched into 15 equal divisions (15ths)!',
             prompt:
-              'Unaided Transfer Check: Dial how many 1/15th marks equal exactly 3/5 of a barrel!',
+              'Dial how many 1/15th marks equal exactly 3/5 of a barrel!',
             formulaHintLatex: '\\frac{3}{5} = \\frac{\\text{?}}{15}',
             sliderConfig: {
               label: 'Fifteenths of Rainwater',
@@ -894,7 +894,7 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
             storyContext:
               'Navigator Rhea sweeps 5/6 of an arc on a brass astrolabe ring divided into 18 equal sectors (18ths)!',
             prompt:
-              'Unaided Transfer Check: Dial how many 1/18th sectors equal exactly 5/6 of the ring!',
+              'Dial how many 1/18th sectors equal exactly 5/6 of the ring!',
             formulaHintLatex: '\\frac{5}{6} = \\frac{\\text{?}}{18}',
             sliderConfig: {
               label: 'Eighteenths of the Ring',
@@ -920,7 +920,7 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
             storyContext:
               'Astronomer Jin opens 3/7 of the observatory dome track, which locks along 21 equal gear notches (21sts)!',
             prompt:
-              'Unaided Transfer Check: Dial how many 1/21st notches equal exactly 3/7 of the track!',
+              'Dial how many 1/21st notches equal exactly 3/7 of the track!',
             formulaHintLatex: '\\frac{3}{7} = \\frac{\\text{?}}{21}',
             sliderConfig: {
               label: 'Twenty-Firsts of the Track',
@@ -939,6 +939,32 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
             },
             deepWhyExplanation:
               'Tripling sevenths into 21sts scales 3 sevenths to 3 × 3 = 9 twenty-firsts (9/21 = 3/7)!',
+          },
+          {
+            id: 'g3f-ch-1-tx4',
+            title: 'Submersible Ballast Manifold',
+            storyContext:
+              'Oceanographer Nia floods 4/5 of a deep-sea submersible’s trim manifold for neutral buoyancy, and the sight column is marked in 20 equal graduations (20ths)!',
+            prompt:
+              'Dial how many 1/20th graduations equal exactly 4/5 of the manifold!',
+            formulaHintLatex: '\\frac{4}{5} = \\frac{\\text{?}}{20}',
+            sliderConfig: {
+              label: 'Twentieths of the Manifold',
+              unit: '/ 20',
+              min: 1,
+              max: 20,
+              step: 1,
+              initial: 7,
+              target: 16,
+              tolerance: 0,
+              livePreviewFormula: '{v}/20 vs target 4/5',
+              lowDiagnostic:
+                '{v}/20 is below 4/5 because each 1/5 equals 4/20, so four fifths requires 4 × 4 = 16 twentieths.',
+              highDiagnostic:
+                '{v}/20 exceeds 4/5 (16/20) because four 1/5 chambers equal 4 × 4 = 16 twentieths.',
+            },
+            deepWhyExplanation:
+              'Subdividing each fifth into 4 equal graduations creates 20ths, scaling 4 fifths to 4 × 4 = 16 twentieths (16/20 = 4/5)!',
           },
         ],
       },
@@ -978,7 +1004,7 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
             storyContext:
               'Artisan Kael tints 2/5 of a circular rose window in sapphire glass, and the lead frame divides the window into 15 equal panes (15ths)!',
             prompt:
-              'Unaided Transfer Check: Dial how many 1/15th panes equal exactly 2/5 of the window!',
+              'Dial how many 1/15th panes equal exactly 2/5 of the window!',
             formulaHintLatex: '\\frac{2}{5} = \\frac{\\text{?}}{15}',
             sliderConfig: {
               label: 'Fifteenths of the Window',
@@ -1004,7 +1030,7 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
             storyContext:
               'Chief Engineer Tala allocates 5/7 of a solar capacitor rack to shield generators, and the rack holds 14 equal battery cells (14ths)!',
             prompt:
-              'Unaided Transfer Check: Dial how many 1/14th cells equal exactly 5/7 of the rack!',
+              'Dial how many 1/14th cells equal exactly 5/7 of the rack!',
             formulaHintLatex: '\\frac{5}{7} = \\frac{\\text{?}}{14}',
             sliderConfig: {
               label: 'Fourteenths of the Rack',
@@ -1030,7 +1056,7 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
             storyContext:
               'Potter Mira glazes 4/9 of a kiln tray in celadon green, and the tray holds 18 equal square tiles (18ths)!',
             prompt:
-              'Unaided Transfer Check: Dial how many 1/18th tiles equal exactly 4/9 of the tray!',
+              'Dial how many 1/18th tiles equal exactly 4/9 of the tray!',
             formulaHintLatex: '\\frac{4}{9} = \\frac{\\text{?}}{18}',
             sliderConfig: {
               label: 'Eighteenths of the Tray',
@@ -1049,6 +1075,32 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
             },
             deepWhyExplanation:
               'Splitting ninths in two makes 18ths, scaling 4 ninths to 4 × 2 = 8 eighteenths (8/18 = 4/9)!',
+          },
+          {
+            id: 'g3f-ch-3-tx4',
+            title: 'Tapestry Loom Warp Frame',
+            storyContext:
+              'Master Weaver Sora threads 5/8 of a ceremonial tapestry loom in golden silk, and the wooden reed comb divides the frame into 24 equal slots (24ths)!',
+            prompt:
+              'Dial how many 1/24th slots equal exactly 5/8 of the loom!',
+            formulaHintLatex: '\\frac{5}{8} = \\frac{\\text{?}}{24}',
+            sliderConfig: {
+              label: 'Twenty-Fourths of the Loom',
+              unit: '/ 24',
+              min: 1,
+              max: 24,
+              step: 1,
+              initial: 9,
+              target: 15,
+              tolerance: 0,
+              livePreviewFormula: '{v}/24 vs target 5/8',
+              lowDiagnostic:
+                '{v}/24 is below 5/8 because each 1/8 equals 3/24, so five eighths requires 5 × 3 = 15 twenty-fourths.',
+              highDiagnostic:
+                '{v}/24 exceeds 5/8 (15/24) because five 1/8 sections equal 5 × 3 = 15 twenty-fourths.',
+            },
+            deepWhyExplanation:
+              'Subdividing each eighth into 3 equal slots creates 24ths, scaling 5 eighths to 5 × 3 = 15 twenty-fourths (15/24 = 5/8)!',
           },
         ],
       },

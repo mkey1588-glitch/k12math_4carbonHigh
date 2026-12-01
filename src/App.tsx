@@ -42,6 +42,7 @@ export const App: React.FC = () => {
     markLabExplored,
     markChallengeHintOpened,
     submitChallengeAttempt,
+    selectTransferItem,
     advanceTransferVariant,
     recordBridgeQuestSolved,
     setCognitiveSetting,
@@ -559,6 +560,7 @@ export const App: React.FC = () => {
           onMarkLabExplored={markLabExplored}
           onHintOpened={markChallengeHintOpened}
           onSubmitAttempt={submitChallengeAttempt}
+          onSelectTransferItem={selectTransferItem}
           onAdvanceTransferVariant={advanceTransferVariant}
           onJumpToNode={(nextId, triggerEl) => {
             handleEnterChamber(nextId, triggerEl);

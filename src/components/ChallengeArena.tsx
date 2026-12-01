@@ -1,7 +1,8 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   CognitiveStageId,
   ConceptNode,
+  FreshTransferVariant,
   SliderCalibrationConfig,
 } from '../types/curriculum';
 import { COGNITIVE_STAGES } from '../data/realmsAndStrands';
@@ -10,6 +11,8 @@ import {
   ChallengeEvidenceRecord,
   ChallengeTransactionOutcome,
   createEmptyEvidenceRecord,
+  getNextUnseenTransferItemId,
+  isTransferItemUnseen,
 } from '../state/useGameState';
 import { MathFormula } from './MathFormula';
 import { soundEngine } from '../audio/soundEngine';
@@ -24,6 +27,7 @@ import {
   RefreshCw,
   ShieldCheck,
   History,
+  BookOpen,
 } from 'lucide-react';
 
 interface ChallengeArenaProps {
@@ -34,7 +38,14 @@ interface ChallengeArenaProps {
   streak: number;
   onHintOpened: (challengeId: string) => void;
   onSubmitAttempt: (input: ChallengeAttemptInput) => ChallengeTransactionOutcome;
-  onAdvanceTransferVariant: (challengeId: string, variantCount: number) => void;
+  onSelectTransferItem: (
+    challengeId: string,
+    itemId: string
+  ) => ChallengeEvidenceRecord;
+  onAdvanceTransferVariant: (
+    challengeId: string,
+    variantCount?: number
+  ) => string | null;
 }
 
 interface FeedbackState {
@@ -52,10 +63,12 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
   streak,
   onHintOpened,
   onSubmitAttempt,
+  onSelectTransferItem,
   onAdvanceTransferVariant,
 }) => {
   const slider1Id = useId();
   const slider2Id = useId();
+  const slider1Ref = useRef<HTMLInputElement | null>(null);
 
   const [activeIdx, setActiveIdx] = useState<number>(0);
   const challenge = node.challenges[activeIdx] || node.challenges[0];
@@ -65,11 +78,48 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
     challengeRecords[challenge.id] ?? createEmptyEvidenceRecord();
   const transferVariants = challenge.freshTransferVariants ?? [];
   const hasTransferPool = transferVariants.length > 0;
-  const activeTransferVariant = hasTransferPool
-    ? transferVariants[record.transferVariantIndex % transferVariants.length]
-    : null;
+  const isIndependentlyMastered = completedChallenges.includes(challenge.id);
+
+  const unseenVariants = transferVariants.filter((v) =>
+    isTransferItemUnseen(record, v.id)
+  );
+  const attemptedVariants = transferVariants.filter(
+    (v) => !isTransferItemUnseen(record, v.id)
+  );
+  const isBankExhausted =
+    hasTransferPool && unseenVariants.length === 0 && !isIndependentlyMastered;
 
   const [inTransferMode, setInTransferMode] = useState<boolean>(false);
+  const [selectedTransferId, setSelectedTransferId] = useState<string | null>(
+    record.activeTransferItemId
+  );
+
+  const resolvedTransferId =
+    selectedTransferId ??
+    record.activeTransferItemId ??
+    unseenVariants[0]?.id ??
+    transferVariants[0]?.id ??
+    null;
+
+  const activeTransferVariant: FreshTransferVariant | null = hasTransferPool
+    ? transferVariants.find((v) => v.id === resolvedTransferId) ??
+      unseenVariants[0] ??
+      transferVariants[0] ??
+      null
+    : null;
+
+  const activeItemRec = activeTransferVariant
+    ? record.transferItemRecords[activeTransferVariant.id]
+    : undefined;
+  const activeItemIsUnseen = Boolean(
+    activeTransferVariant &&
+      isTransferItemUnseen(record, activeTransferVariant.id) &&
+      !isIndependentlyMastered
+  );
+  const activeItemIsLegacyAmbiguous = Boolean(
+    activeItemRec && !activeItemRec.itemHistoryAvailable
+  );
+
   const activeSliderConfig: SliderCalibrationConfig | undefined =
     inTransferMode && activeTransferVariant
       ? activeTransferVariant.sliderConfig
@@ -83,34 +133,78 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
   const [showHint, setShowHint] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
 
+  const focusPrimarySlider = () => {
+    requestAnimationFrame(() => {
+      slider1Ref.current?.focus();
+    });
+  };
+
   useEffect(() => {
     setActiveIdx(0);
   }, [node.id]);
 
-  // Reset local controls when switching challenge tab or toggling transfer mode / variant
+  // Reset local controls when switching challenge tab or concept node
   useEffect(() => {
     setInTransferMode(false);
     const ch = node.challenges[activeIdx] || node.challenges[0];
+    const chRec = challengeRecords[ch.id] ?? createEmptyEvidenceRecord();
+    setSelectedTransferId(chRec.activeTransferItemId);
     setVal1(ch.sliderConfig?.initial ?? 0);
     setVal2(ch.sliderConfig?.secondaryInitial ?? 0);
     setSelectedOpt(null);
     setShowHint(false);
     setFeedback(null);
-  }, [activeIdx, node]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIdx, node.id]);
 
-  const enterTransferMode = (advanceFirst = false) => {
+  const openTransferItem = (variant: FreshTransferVariant) => {
+    onSelectTransferItem(challenge.id, variant.id);
+    setSelectedTransferId(variant.id);
+    setInTransferMode(true);
+    setVal1(variant.sliderConfig.initial);
+    setVal2(variant.sliderConfig.secondaryInitial ?? 0);
+    setShowHint(false);
+    setFeedback(null);
+    focusPrimarySlider();
+  };
+
+  const handleLaunchUnseenCalibration = () => {
     if (!hasTransferPool) return;
-    let nextIdx = record.transferVariantIndex % transferVariants.length;
-    if (advanceFirst) {
-      onAdvanceTransferVariant(challenge.id, transferVariants.length);
-      nextIdx = (record.transferVariantIndex + 1) % transferVariants.length;
-    }
-    const nextVariant = transferVariants[nextIdx];
+    const preferredId =
+      record.activeTransferItemId &&
+      isTransferItemUnseen(record, record.activeTransferItemId)
+        ? record.activeTransferItemId
+        : getNextUnseenTransferItemId(challenge.id, record);
+    const targetVariant =
+      transferVariants.find((v) => v.id === preferredId) ??
+      unseenVariants[0] ??
+      transferVariants[0];
+    if (!targetVariant) return;
+    openTransferItem(targetVariant);
+  };
+
+  const handleLoadNextUnseenCalibration = () => {
+    if (!hasTransferPool) return;
+    const nextId = onAdvanceTransferVariant(challenge.id);
+    if (!nextId) return;
+    const nextVariant = transferVariants.find((v) => v.id === nextId);
+    if (!nextVariant) return;
+    setSelectedTransferId(nextVariant.id);
     setInTransferMode(true);
     setVal1(nextVariant.sliderConfig.initial);
     setVal2(nextVariant.sliderConfig.secondaryInitial ?? 0);
     setShowHint(false);
     setFeedback(null);
+    focusPrimarySlider();
+  };
+
+  const handleOpenPracticeBank = () => {
+    if (!hasTransferPool) return;
+    const fallbackVariant =
+      transferVariants.find((v) => v.id === resolvedTransferId) ??
+      transferVariants[0];
+    if (!fallbackVariant) return;
+    openTransferItem(fallbackVariant);
   };
 
   const buildSuccessFeedback = (
@@ -143,14 +237,24 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
         outcome.shardsDelta > 0
           ? `+${outcome.shardsDelta} Practice Shards`
           : 'Practice Shards Preserved';
+      if (outcome.isPracticeReview) {
+        return {
+          outcome,
+          title: `Practice Calibration Recorded (${shardNotice} · 0 Assessed Stars)`,
+          detail: mathExplanation,
+          guidance: outcome.bankExhausted
+            ? 'Every calibration in this bank was already attempted, so solving this item remains practice only and awards 0 independent stars.'
+            : 'This calibration was previously attempted, so it remains practice only (0 independent stars). Switch to an unseen calibration below to qualify for Independent Mastery!',
+        };
+      }
       return {
         outcome,
         title: `Assisted Practice Recorded (${shardNotice} · 0 Assessed Stars)`,
         detail: mathExplanation,
-        guidance: outcome.requiresFreshVariantForIndependent
-          ? 'Independent evidence requires a correct first unaided response on a fresh calibration. Load the next fresh equivalent-fraction item below!'
-          : hasTransferPool
-          ? 'Because the complete solution hint was opened on this trial, launch a Fresh Equivalent-Fraction Calibration below and solve it on your first unaided response to earn Independent Mastery!'
+        guidance: hasTransferPool
+          ? isBankExhausted
+            ? 'Solved with scaffold hint assistance (0 assessed stars). All calibrations in this pool were already attempted; Practice Mode remains open below.'
+            : 'Because the complete solution hint was opened on this trial, open an unseen Equivalent-Fraction Calibration below and solve it on your first unaided response to earn Independent Mastery!'
           : 'Solved with scaffold hint assistance (counted as practice; 0 assessed stars).',
       };
     }
@@ -160,12 +264,16 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
       outcome,
       title:
         outcome.evidence === 'assisted'
-          ? 'Recorded Earlier — Assisted practice reward was already recorded (+0 Stars, +0 Shards)'
+          ? outcome.isPracticeReview
+            ? 'Recorded Earlier — Practice calibration was already recorded (+0 Stars, +0 Shards)'
+            : 'Recorded Earlier — Assisted practice reward was already recorded (+0 Stars, +0 Shards)'
           : 'Recorded Earlier — Mastery & one-time reward were already recorded (+0 Stars, +0 Shards)',
       detail: mathExplanation,
       guidance:
         outcome.evidence === 'assisted' && hasTransferPool
-          ? 'Launch a Fresh Equivalent-Fraction Calibration below to earn your Independent Assessed Mastery Star!'
+          ? outcome.bankExhausted
+            ? 'All calibrations in this bank have been attempted — continue revisiting any item below for practice (0 assessed stars).'
+            : 'Select an unseen calibration below to earn your Independent Assessed Mastery Star!'
           : undefined,
     };
   };
@@ -183,22 +291,29 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
       ? `${val1}${cfg.unit ? ` ${cfg.unit}` : ''}, ${val2}`
       : `${val1}${cfg.unit ? ` ${cfg.unit}` : ''}`;
 
+    const isTransferSubmission =
+      inTransferMode && Boolean(activeTransferVariant);
+
     const outcome = onSubmitAttempt({
       nodeId: node.id,
       nodeChallengeIds,
       challengeId: challenge.id,
       correct: ok,
       submittedAnswer,
-      isFreshTransfer: inTransferMode && Boolean(activeTransferVariant),
+      isFreshTransfer: isTransferSubmission,
+      transferItemId:
+        isTransferSubmission && activeTransferVariant
+          ? activeTransferVariant.id
+          : undefined,
       transferVariantTitle:
-        inTransferMode && activeTransferVariant
+        isTransferSubmission && activeTransferVariant
           ? activeTransferVariant.title
           : undefined,
     });
 
     if (ok) {
       const explanation =
-        inTransferMode && activeTransferVariant
+        isTransferSubmission && activeTransferVariant
           ? activeTransferVariant.deepWhyExplanation
           : challenge.deepWhyExplanation;
       setFeedback(buildSuccessFeedback(outcome, explanation));
@@ -226,16 +341,26 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
           }`
         );
       }
+
+      let detailSuffix: string;
+      if (isTransferSubmission) {
+        if (outcome.bankExhausted) {
+          detailSuffix = `All ${transferVariants.length} calibrations in this pool have now been attempted — independent transfer stars are closed for this trial, and Practice Mode remains open below.`;
+        } else if (outcome.isPracticeReview) {
+          detailSuffix =
+            'Adjust the slider to keep practicing this attempted item, or select an unseen calibration below when ready.';
+        } else {
+          detailSuffix =
+            'Because independent transfer requires a correct first unaided response, load the next unseen calibration below when ready!';
+        }
+      } else {
+        detailSuffix = `Open your ${COGNITIVE_STAGES[effectiveStage].label} hint below if you need guided help!`;
+      }
+
       setFeedback({
         outcome,
         title: 'Diagnostic Insight — Adjust & Try Again!',
-        detail: inTransferMode
-          ? `Calibration off: ${parts.join(
-              ' and '
-            )}. Because independent transfer requires a correct first unaided response, load the next fresh calibration below when ready!`
-          : `Calibration off: ${parts.join(' and ')}. Open your ${
-              COGNITIVE_STAGES[effectiveStage].label
-            } hint below if you need guided help!`,
+        detail: `Calibration off: ${parts.join(' and ')}. ${detailSuffix}`,
       });
     }
   };
@@ -278,8 +403,8 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
           data-testid="challenge-evidence-badge"
           className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 border border-emerald-400/50 text-emerald-200"
         >
-          <ShieldCheck className="w-3.5 h-3.5" />
-          Independent Evidence (Unaided)
+          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+          <span>Independent Evidence (Unaided)</span>
         </span>
       );
     }
@@ -289,9 +414,14 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
           data-testid="challenge-evidence-badge"
           className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-500/20 border border-cyan-400/50 text-cyan-100"
         >
-          <ShieldCheck className="w-3.5 h-3.5 text-cyan-300" />
-          Fresh Independent Evidence (Unaided Transfer
-          {record.transferVerifiedTitle ? `: ${record.transferVerifiedTitle}` : ''})
+          <ShieldCheck className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+          <span>
+            Fresh Independent Evidence (Unaided Transfer
+            {record.transferVerifiedTitle
+              ? `: ${record.transferVerifiedTitle}`
+              : ''}
+            )
+          </span>
         </span>
       );
     }
@@ -301,8 +431,10 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
           data-testid="challenge-evidence-badge"
           className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/20 border border-indigo-400/50 text-indigo-200"
         >
-          <History className="w-3.5 h-3.5" />
-          Legacy Accomplishment (Hint history unavailable · Mastery preserved)
+          <History className="w-3.5 h-3.5 shrink-0" />
+          <span>
+            Legacy Accomplishment (Hint history unavailable · Mastery preserved)
+          </span>
         </span>
       );
     }
@@ -312,8 +444,8 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
           data-testid="challenge-evidence-badge"
           className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 border border-amber-400/50 text-amber-200"
         >
-          <HelpCircle className="w-3.5 h-3.5" />
-          Assisted Practice (Hint Used · 0 Assessed Stars)
+          <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+          <span>Assisted Practice (Hint Used · 0 Assessed Stars)</span>
         </span>
       );
     }
@@ -330,6 +462,64 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
     return null;
   };
 
+  const renderTransferItemButtons = () => {
+    if (!hasTransferPool) return null;
+    return (
+      <div
+        data-testid="transfer-bank-selector"
+        role="group"
+        aria-label="Calibration bank items"
+        className="flex flex-wrap gap-1.5 pt-2 border-t border-white/10"
+      >
+        {transferVariants.map((v, idx) => {
+          const itemRec = record.transferItemRecords[v.id];
+          const unseen =
+            isTransferItemUnseen(record, v.id) && !isIndependentlyMastered;
+          const legacyUnknown = Boolean(itemRec && !itemRec.itemHistoryAvailable);
+          const isCurrent =
+            inTransferMode && activeTransferVariant?.id === v.id;
+
+          let statusSuffix: string;
+          if (unseen) {
+            statusSuffix = 'Unseen Eligible';
+          } else if (legacyUnknown) {
+            statusSuffix = 'Legacy History Unavailable · Practice';
+          } else if (itemRec?.practiceCompleted) {
+            statusSuffix = 'Practiced';
+          } else {
+            statusSuffix = 'Attempted · Practice';
+          }
+
+          return (
+            <button
+              key={v.id}
+              type="button"
+              data-testid={`select-transfer-item-${v.id}`}
+              aria-pressed={isCurrent}
+              onClick={() => {
+                soundEngine.playClick(1.08);
+                openTransferItem(v);
+              }}
+              className={`max-w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
+                isCurrent
+                  ? unseen
+                    ? 'bg-cyan-400/25 border-cyan-300 text-cyan-100 shadow-sm'
+                    : 'bg-amber-400/25 border-amber-300 text-amber-100 shadow-sm'
+                  : unseen
+                  ? 'bg-slate-900/90 border-cyan-500/40 text-cyan-200 hover:border-cyan-300'
+                  : 'bg-slate-900/80 border-slate-700 text-slate-300 hover:border-amber-400/60 hover:text-amber-100'
+              }`}
+            >
+              {unseen
+                ? `Item ${idx + 1}: ${v.title} (${statusSuffix})`
+                : `Practice ${idx + 1}: ${v.title} (${statusSuffix})`}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
   const activeFormulaLatex =
     inTransferMode && activeTransferVariant
       ? activeTransferVariant.formulaHintLatex
@@ -343,15 +533,20 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
       ? activeTransferVariant.prompt
       : challenge.prompt;
 
-  const isIndependentlyMastered = completedChallenges.includes(challenge.id);
   const showTelemetryStrip =
     !record.hintHistoryAvailable ||
     record.hintUsed ||
     record.firstSubmittedAnswer !== null ||
-    record.assistedCompleted;
+    record.assistedCompleted ||
+    Boolean(record.legacyTransferHistoryIncomplete) ||
+    Boolean(inTransferMode && activeItemRec);
+
+  const showBankSection =
+    hasTransferPool &&
+    (record.hintUsed || inTransferMode || attemptedVariants.length > 0);
 
   return (
-    <div className="flex flex-col gap-4 h-full overflow-y-auto pr-1">
+    <div className="flex flex-col gap-4 h-full overflow-y-auto pr-1 min-w-0">
       {/* Challenge Selector Bar + Combo Streak */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
@@ -374,18 +569,18 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                   soundEngine.playClick();
                   setActiveIdx(i);
                 }}
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer max-w-full text-left ${
                   active
                     ? 'bg-amber-400/20 border-amber-300 text-amber-100 shadow-md'
                     : 'bg-slate-900/75 border-slate-700/80 text-slate-300 hover:border-slate-500'
                 }`}
               >
                 {solved ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                 ) : assistedOnly ? (
-                  <HelpCircle className="w-4 h-4 text-amber-300" />
+                  <HelpCircle className="w-4 h-4 text-amber-300 shrink-0" />
                 ) : (
-                  <Target className="w-4 h-4 text-amber-300" />
+                  <Target className="w-4 h-4 text-amber-300 shrink-0" />
                 )}
                 <span>
                   Trial {i + 1}: {ch.title}
@@ -402,12 +597,23 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
       </div>
 
       {/* Story & Prompt Card */}
-      <div className="prism-panel-gold rounded-2xl p-5 space-y-3">
+      <div className="prism-panel-gold rounded-2xl p-4 sm:p-5 space-y-3 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-mono-tech uppercase tracking-wider text-amber-300">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span
+              data-testid="challenge-mode-eyebrow"
+              className={`text-[11px] font-mono-tech uppercase tracking-wider ${
+                inTransferMode && !activeItemIsUnseen
+                  ? 'text-amber-200'
+                  : 'text-amber-300'
+              }`}
+            >
               {inTransferMode && activeTransferVariant
-                ? `Fresh Equivalent-Fraction Calibration · ${activeTransferVariant.title}`
+                ? activeItemIsUnseen
+                  ? `Fresh Equivalent-Fraction Calibration (${unseenVariants.length} of ${transferVariants.length} Unseen) · ${activeTransferVariant.title}`
+                  : activeItemIsLegacyAmbiguous
+                  ? `Practice Calibration Review (Legacy History Unavailable · Practice Only) · ${activeTransferVariant.title}`
+                  : `Practice Calibration Review (Attempted Item · Practice Only) · ${activeTransferVariant.title}`
                 : challenge.mode === 'slider-target'
                 ? 'Interactive Calibration Trial'
                 : 'Diagnostic Misconception Trial'}
@@ -415,16 +621,18 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
             {renderEvidenceBadge()}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {inTransferMode ? (
               <button
                 type="button"
+                data-testid="exit-transfer-mode-btn"
                 onClick={() => {
                   soundEngine.playClick();
                   setInTransferMode(false);
                   setVal1(challenge.sliderConfig?.initial ?? 0);
                   setVal2(challenge.sliderConfig?.secondaryInitial ?? 0);
                   setFeedback(null);
+                  focusPrimarySlider();
                 }}
                 className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-300 hover:text-white cursor-pointer"
               >
@@ -443,7 +651,7 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
           </div>
         </div>
 
-        {/* Telemetry Strip for Hint Use, First Submitted Answer & Assisted Correction */}
+        {/* Telemetry Strip for Hint Use, First Submitted Answer, Assisted Correction & Item Provenance */}
         {showTelemetryStrip ? (
           <div
             data-testid="challenge-telemetry-strip"
@@ -464,6 +672,28 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                 ) : null}
               </>
             )}
+
+            {record.legacyTransferHistoryIncomplete ? (
+              <span
+                data-testid="legacy-transfer-history-notice"
+                className="text-indigo-200"
+              >
+                Prior Pool Item History: Unavailable (Legacy Save)
+              </span>
+            ) : null}
+
+            {inTransferMode && activeTransferVariant && activeItemRec ? (
+              <span
+                data-testid="active-item-telemetry"
+                className="text-cyan-200"
+              >
+                {!activeItemRec.itemHistoryAvailable
+                  ? 'Item History: Unavailable (Legacy Save · Practice Only)'
+                  : `Item First Answer: ${
+                      activeItemRec.firstSubmittedAnswer ?? 'Recorded'
+                    } · Attempts: ${activeItemRec.attemptCount}`}
+              </span>
+            ) : null}
           </div>
         ) : null}
 
@@ -479,10 +709,13 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
         {(challenge.mode === 'slider-target' || inTransferMode) &&
         activeSliderConfig ? (
           <div className="space-y-4 pt-2">
-            <div className="rounded-xl bg-slate-950/75 border border-cyan-500/30 p-4 space-y-4">
+            <div className="rounded-xl bg-slate-950/75 border border-cyan-500/30 p-3.5 sm:p-4 space-y-4">
               <div>
-                <div className="flex justify-between text-sm mb-1.5">
-                  <label htmlFor={slider1Id} className="font-semibold text-slate-200">
+                <div className="flex flex-wrap justify-between gap-1 text-sm mb-1.5">
+                  <label
+                    htmlFor={slider1Id}
+                    className="font-semibold text-slate-200"
+                  >
                     {activeSliderConfig.label}
                   </label>
                   <span className="font-mono-tech font-bold text-amber-300 text-base">
@@ -490,6 +723,7 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                   </span>
                 </div>
                 <input
+                  ref={slider1Ref}
                   id={slider1Id}
                   type="range"
                   min={activeSliderConfig.min}
@@ -507,8 +741,11 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
 
               {activeSliderConfig.secondaryLabel ? (
                 <div>
-                  <div className="flex justify-between text-sm mb-1.5">
-                    <label htmlFor={slider2Id} className="font-semibold text-slate-200">
+                  <div className="flex flex-wrap justify-between gap-1 text-sm mb-1.5">
+                    <label
+                      htmlFor={slider2Id}
+                      className="font-semibold text-slate-200"
+                    >
                       {activeSliderConfig.secondaryLabel}
                     </label>
                     <span className="font-mono-tech font-bold text-cyan-300 text-base">
@@ -535,12 +772,14 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
                 <div className="text-xs font-mono-tech text-cyan-200">
                   Live Readout:{' '}
-                  <span className="text-amber-300 font-bold">{formatPreview()}</span>
+                  <span className="text-amber-300 font-bold">
+                    {formatPreview()}
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={handleSliderCheck}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-extrabold text-xs tracking-wide shadow-lg hover:brightness-110 transition cursor-pointer"
+                  className="px-4 sm:px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-extrabold text-xs tracking-wide shadow-lg hover:brightness-110 transition cursor-pointer"
                 >
                   Lock & Calibrate!
                 </button>
@@ -596,7 +835,7 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
           </div>
         ) : null}
 
-        {/* Cognitive-Stage Tailored Hint Drawer (Hidden during Unaided Fresh Transfer Check) */}
+        {/* Cognitive-Stage Tailored Hint Drawer or Transfer/Practice Mode Notice */}
         <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
           {!inTransferMode ? (
             <button
@@ -608,16 +847,29 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                 }
                 setShowHint((h) => !h);
               }}
-              className="flex items-center gap-1.5 text-xs font-semibold text-cyan-300 hover:text-cyan-200 cursor-pointer"
+              className="flex items-center gap-1.5 text-xs font-semibold text-cyan-300 hover:text-cyan-200 cursor-pointer text-left"
             >
-              <HelpCircle className="w-4 h-4" />
-              {showHint
-                ? 'Hide Developmental Scaffold Hint'
-                : `Need a Hint? (${COGNITIVE_STAGES[effectiveStage].label})`}
+              <HelpCircle className="w-4 h-4 shrink-0" />
+              <span>
+                {showHint
+                  ? 'Hide Developmental Scaffold Hint'
+                  : `Need a Hint? (${COGNITIVE_STAGES[effectiveStage].label})`}
+              </span>
             </button>
           ) : (
-            <span className="text-xs font-semibold text-cyan-300">
-              Unaided Transfer Mode — Hints disabled so first correct response earns Independent Mastery!
+            <span
+              data-testid="transfer-mode-notice"
+              className={`text-xs font-semibold ${
+                activeItemIsUnseen ? 'text-cyan-300' : 'text-amber-200'
+              }`}
+            >
+              {activeItemIsUnseen
+                ? 'Unseen Calibration — Hints disabled; a correct first unaided submission earns Independent Mastery!'
+                : activeItemIsLegacyAmbiguous
+                ? 'Practice Mode — Prior item history from an older save cannot be reconstructed; counts as practice only (0 assessed stars).'
+                : `Practice Mode — Previously attempted item (first submission: ${
+                    activeItemRec?.firstSubmittedAnswer ?? 'recorded'
+                  }); counts as practice only (0 assessed stars).`}
             </span>
           )}
 
@@ -643,59 +895,161 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
             className="rounded-xl bg-cyan-950/45 border border-cyan-400/40 p-3.5 text-xs text-cyan-100 leading-relaxed"
           >
             <div className="font-bold text-cyan-300 mb-1 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" />
-              {COGNITIVE_STAGES[effectiveStage].label} —{' '}
-              {COGNITIVE_STAGES[effectiveStage].pedagogy}
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {COGNITIVE_STAGES[effectiveStage].label} —{' '}
+                {COGNITIVE_STAGES[effectiveStage].pedagogy}
+              </span>
             </div>
             {challenge.scaffoldHints[effectiveStage]}
           </div>
         ) : null}
 
-        {/* Fresh Equivalent-Fraction Transfer Callout when Hint was Used */}
-        {hasTransferPool && record.hintUsed && !isIndependentlyMastered ? (
-          <div
-            data-testid="fresh-transfer-callout"
-            className="rounded-xl bg-cyan-950/45 border border-cyan-400/50 p-3.5 flex flex-wrap items-center justify-between gap-3"
-          >
-            <div className="space-y-0.5">
-              <div className="text-xs font-bold text-cyan-200">
-                Ready to Demonstrate Fresh Independent Mastery?
-              </div>
-              <p className="text-[11px] text-slate-300">
-                {inTransferMode && record.transferAttemptsOnCurrent > 0
-                  ? 'You already tried this transfer variant — load a brand-new equivalent-fraction item for a clean first unaided attempt!'
-                  : 'Solve a fresh equivalent-fraction calibration with different numbers and context on your first unaided try to earn your Assessed Mastery Star.'}
-              </p>
-            </div>
+        {/* Calibration Bank: Unseen Pool, Honest End-of-Bank State & Explicit Practice Access */}
+        {showBankSection ? (
+          isBankExhausted ? (
+            <div
+              data-testid="transfer-bank-exhausted"
+              className="rounded-xl bg-amber-950/45 border border-amber-400/55 p-3.5 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
+                    <BookOpen className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>
+                      End of Calibration Bank — All {transferVariants.length}{' '}
+                      Items Attempted
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    Every calibration in this pool already has a recorded
+                    attempt, so independent transfer stars are closed for this
+                    trial. Explicit Practice Mode remains open below so you can
+                    revisit or continue practicing any item with full diagnostic
+                    feedback (0 assessed stars).
+                  </p>
+                </div>
 
-            {!inTransferMode ? (
-              <button
-                type="button"
-                data-testid="launch-fresh-transfer-btn"
-                onClick={() => {
-                  soundEngine.playClick(1.15);
-                  enterTransferMode(record.transferAttemptsOnCurrent > 0);
-                }}
-                className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-400 text-slate-950 font-extrabold text-xs hover:brightness-110 transition cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Try Fresh Equivalent-Fraction Calibration</span>
-              </button>
-            ) : record.transferAttemptsOnCurrent > 0 ? (
-              <button
-                type="button"
-                data-testid="next-fresh-transfer-btn"
-                onClick={() => {
-                  soundEngine.playClick(1.15);
-                  enterTransferMode(true);
-                }}
-                className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-400 text-slate-950 font-extrabold text-xs hover:brightness-110 transition cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Load Next Fresh Calibration</span>
-              </button>
-            ) : null}
-          </div>
+                {!inTransferMode ? (
+                  <button
+                    type="button"
+                    data-testid="open-transfer-practice-btn"
+                    onClick={() => {
+                      soundEngine.playClick(1.1);
+                      handleOpenPracticeBank();
+                    }}
+                    className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs hover:brightness-110 transition cursor-pointer"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>Open Calibration Practice Review</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="continue-current-practice-btn"
+                    onClick={() => {
+                      soundEngine.playClick(1.08);
+                      if (activeTransferVariant) {
+                        setVal1(activeTransferVariant.sliderConfig.initial);
+                        setVal2(
+                          activeTransferVariant.sliderConfig.secondaryInitial ??
+                            0
+                        );
+                      }
+                      setFeedback(null);
+                      focusPrimarySlider();
+                    }}
+                    className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs hover:brightness-110 transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Continue Practicing Current Item</span>
+                  </button>
+                )}
+              </div>
+
+              {renderTransferItemButtons()}
+            </div>
+          ) : !isIndependentlyMastered ? (
+            <div
+              data-testid="fresh-transfer-callout"
+              className="rounded-xl bg-cyan-950/45 border border-cyan-400/50 p-3.5 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-xs font-bold text-cyan-200">
+                    {inTransferMode && !activeItemIsUnseen
+                      ? `Unseen Calibrations Remaining (${unseenVariants.length} of ${transferVariants.length} Eligible)`
+                      : `Ready to Demonstrate Independent Mastery? (${unseenVariants.length} of ${transferVariants.length} Unseen Eligible)`}
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    {inTransferMode && !activeItemIsUnseen
+                      ? 'The item shown above was already attempted and now counts as practice only. Switch to an unseen calibration below for a clean first unaided attempt!'
+                      : 'Solve an unseen equivalent-fraction calibration with different numbers and context on your first unaided try to earn your Assessed Mastery Star.'}
+                  </p>
+                </div>
+
+                {!inTransferMode ? (
+                  <button
+                    type="button"
+                    data-testid="launch-fresh-transfer-btn"
+                    onClick={() => {
+                      soundEngine.playClick(1.15);
+                      handleLaunchUnseenCalibration();
+                    }}
+                    className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-400 text-slate-950 font-extrabold text-xs hover:brightness-110 transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Try Fresh Equivalent-Fraction Calibration</span>
+                  </button>
+                ) : !activeItemIsUnseen ? (
+                  <button
+                    type="button"
+                    data-testid="next-fresh-transfer-btn"
+                    onClick={() => {
+                      soundEngine.playClick(1.15);
+                      handleLoadNextUnseenCalibration();
+                    }}
+                    className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-400 text-slate-950 font-extrabold text-xs hover:brightness-110 transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>
+                      Load Next Unseen Calibration ({unseenVariants.length} Left)
+                    </span>
+                  </button>
+                ) : null}
+              </div>
+
+              {(inTransferMode || attemptedVariants.length > 0)
+                ? renderTransferItemButtons()
+                : null}
+            </div>
+          ) : (
+            <div
+              data-testid="transfer-mastered-practice-panel"
+              className="rounded-xl bg-emerald-950/35 border border-emerald-400/40 p-3.5 space-y-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-emerald-200">
+                  Independent Mastery Verified — Optional Calibration Practice
+                  Bank
+                </span>
+                {!inTransferMode ? (
+                  <button
+                    type="button"
+                    data-testid="open-transfer-practice-btn"
+                    onClick={() => {
+                      soundEngine.playClick(1.08);
+                      handleOpenPracticeBank();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-400/20 border border-emerald-300/50 text-emerald-100 text-xs font-semibold hover:bg-emerald-400/30 cursor-pointer"
+                  >
+                    Revisit Practice Calibrations
+                  </button>
+                ) : null}
+              </div>
+              {inTransferMode ? renderTransferItemButtons() : null}
+            </div>
+          )
         ) : null}
 
         {/* Transaction-Driven Outcome Banner */}
