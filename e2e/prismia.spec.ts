@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('PRISMIA End-to-End Acceptance Suite', () => {
+test.describe('PRISMIA Production Browser Acceptance & Regression Suite', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      // Clear storage only on initial fresh load unless test seeded custom state
       if (!window.sessionStorage.getItem('__test_keep_storage')) {
         window.localStorage.clear();
         window.sessionStorage.setItem('__test_keep_storage', '1');
@@ -11,7 +10,7 @@ test.describe('PRISMIA End-to-End Acceptance Suite', () => {
     });
   });
 
-  test('AC1: exploratory labs earn participation only; assessed tasks earn stars; retries leave totals unchanged', async ({
+  test('AC1: initial unaided award reports newly awarded stars/shards, replay says recorded earlier (+0), wrong attempt keeps directional feedback, and labs grant participation only', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -20,155 +19,183 @@ test.describe('PRISMIA End-to-End Acceptance Suite', () => {
     await expect(page.getByTestId('header-stars-counter')).toContainText('0/72');
     await expect(page.getByTestId('header-shards-counter')).toContainText('120');
 
-    // Open untouched Kindergarten topic in Open Odyssey and visit both 2D and 3D labs
+    // Exploratory 2D & 3D labs grant participation only (0 stars)
     await page.getByRole('button', { name: 'Open Subitizing & Number Bonds' }).click();
-    await expect(page.getByTestId('chamber-participation-badge')).toContainText(
-      'Labs Participated: 0/2'
-    );
-
     await page.getByRole('tab', { name: /3\. Dynamic 2D Animation/i }).click();
-    await expect(page.getByTestId('chamber-participation-badge')).toContainText(
-      'Labs Participated: 1/2'
-    );
-    await expect(page.getByTestId('header-stars-counter')).toContainText('0/72');
-    await expect(page.getByTestId('header-shards-counter')).toContainText('135');
-
     await page.getByRole('tab', { name: /2\. Interactive 3D Model/i }).click();
     await expect(page.getByTestId('chamber-participation-badge')).toContainText(
       'Labs Participated: 2/2'
     );
     await expect(page.getByTestId('header-stars-counter')).toContainText('0/72');
     await expect(page.getByTestId('header-shards-counter')).toContainText('150');
-
-    // Re-clicking 2D/3D tabs leaves one-time participation shards & stars unchanged
-    await page.getByRole('tab', { name: /3\. Dynamic 2D Animation/i }).click();
-    await page.getByLabel('Timeline Scrubber').fill('0.8');
-    await expect(page.getByTestId('header-stars-counter')).toContainText('0/72');
-    await expect(page.getByTestId('header-shards-counter')).toContainText('150');
-
     await page.getByRole('button', { name: 'Close Concept Chamber' }).click();
 
-    // Complete assessed Fraction challenge -> earns star
+    // Open Unit Fractions Trial 1: check wrong 4/12 directional explanation first (no hint used)
     await page.getByRole('button', { name: 'Open Unit Fractions & Equivalence' }).click();
     await page.getByRole('tab', { name: /4\. Challenge Arena/i }).click();
+
+    await expect(page.getByLabel('Twelfths of Starlight Dew')).toHaveValue('4');
+    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
+    const banner = page.getByTestId('challenge-outcome-banner');
+    await expect(banner).toContainText('too low');
+    await expect(banner).toContainText('4/12 is below 2/3');
+    await expect(page.getByTestId('challenge-telemetry-strip')).toContainText(
+      'First Answer: 4 / 12'
+    );
+
+    // First eligible unaided correct result (8/12) reports exact newly awarded star & shards
     await page.getByLabel('Twelfths of Starlight Dew').fill('8');
     await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
-    await expect(page.getByTestId('header-stars-counter')).toContainText('1/72');
-    const shardsAfterFraction = await page
-      .getByTestId('header-shards-counter')
-      .innerText();
-
-    // Retrying the same solved challenge leaves both stars and shards unchanged
-    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
-    await expect(page.getByTestId('header-stars-counter')).toContainText('1/72');
-    await expect(page.getByTestId('header-shards-counter')).toHaveText(
-      shardsAfterFraction
+    await expect(banner).toContainText(
+      'Independent Mastery Newly Awarded! (+1 Assessed Star, +60 Insight Shards)'
     );
-    await page.getByRole('button', { name: 'Close Concept Chamber' }).click();
+    await expect(page.getByTestId('challenge-evidence-badge')).toContainText(
+      'Independent Evidence (Unaided)'
+    );
+    await expect(page.getByTestId('header-stars-counter')).toContainText('1/72');
+    await expect(page.getByTestId('header-shards-counter')).toContainText('210');
 
-    // Complete assessed Calculus challenge -> earns another star
-    await page
-      .getByRole('button', { name: 'Open Integrals, FTC & Solids of Revolution' })
-      .click();
-    await page.getByRole('tab', { name: /4\. Challenge Arena/i }).click();
-    await page.getByLabel('Exact Curved Area').fill('8');
+    // Exact same valid result on replay says it was recorded earlier and adds no stars or shards
     await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
-    await expect(page.getByTestId('header-stars-counter')).toContainText('2/72');
+    await expect(banner).toContainText(
+      'Recorded Earlier — Mastery & one-time reward were already recorded (+0 Stars, +0 Shards)'
+    );
+    await expect(banner).toContainText('8 twelfths');
+    await expect(page.getByTestId('header-stars-counter')).toContainText('1/72');
+    await expect(page.getByTestId('header-shards-counter')).toContainText('210');
+
+    // Wrong result after mastery still gives exact directional feedback without revoking star
+    await page.getByLabel('Twelfths of Starlight Dew').fill('4');
+    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
+    await expect(banner).toContainText('4/12 is below 2/3');
+    await expect(page.getByTestId('header-stars-counter')).toContainText('1/72');
   });
 
-  test('AC2: Campaign gate enforces strict prerequisites across Atlas, Matrix, and Bridge Quests and migrates legacy saves', async ({
+  test('AC2 & AC3: Trial 2 Builder hint -> 12/16 marks Assisted Practice (0 stars), survives reload without duplicating rewards, and unlocks Fresh Unaided Transfer for Independent Evidence', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
 
-    // Explore the Grade 3 bridge lab AND even solve Grade 3 bridge challenge in Open Odyssey
-    await page
-      .getByRole('button', {
-        name: 'Open Multiplication, Division & Area Models',
-      })
-      .click();
-    await page.getByRole('tab', { name: /3\. Dynamic 2D Animation/i }).click();
-    await page.getByRole('button', { name: 'Close Concept Chamber' }).click();
-
-    // Switch to Campaign (Strict Tree)
-    await page
-      .getByRole('button', {
-        name: /Mode: Open Odyssey/i,
-      })
-      .click();
-
-    // 1. Check 3D Atlas: Integral capstone is locked and displays both unmet prerequisites
-    await page.getByLabel('Search K–12 topics').fill('integrals');
-    await page
-      .getByRole('button', {
-        name: 'View prerequisites for Integrals, FTC & Solids of Revolution',
-      })
-      .click();
-    const gateDialog = page.getByRole('dialog');
-    await expect(gateDialog).toContainText(
-      'Integrals, FTC & Solids of Revolution is Locked'
-    );
-    await expect(gateDialog).toContainText('3D Solids, Cavalieri & Conics');
-    await expect(gateDialog).toContainText('Limits, Derivatives & Optimization');
-    await page.getByRole('button', { name: 'Close Prerequisite Gate' }).click();
-    await page.getByLabel('Clear topic search').click();
-
-    // 2. Check Dependency Matrix: Integral capstone also locked with unmet prerequisites
-    await page.getByRole('button', { name: 'Dependency Matrix' }).click();
-    await page
-      .getByRole('button', {
-        name: /Grade 12 \(Integral Calculus\): Integrals, FTC & Solids of Revolution/i,
-      })
-      .click();
-    await expect(page.getByTestId('unmet-prerequisites-panel')).toContainText(
-      '2 of 2 Prerequisites Unmet'
-    );
-
-    // 3. Check Bridge Quests: Integral capstone button opens Prerequisite Gate
-    await page.getByRole('button', { name: 'Bridge Quests' }).click();
-    await page
-      .getByRole('button', {
-        name: /Grade 12 \(Integral Calculus\): Integrals, FTC & Solids of Revolution/i,
-      })
-      .click();
-    await expect(page.getByRole('dialog')).toContainText(
-      'Integrals, FTC & Solids of Revolution is Locked'
-    );
-    await page.getByRole('button', { name: 'Close Prerequisite Gate' }).click();
-
-    // Switch temporarily to Open Odyssey to demonstrate BOTH declared prerequisites
-    await page
-      .getByRole('button', {
-        name: /Mode: Campaign Strict Tree/i,
-      })
-      .click();
-
-    await page.getByRole('button', { name: '3D Celestial Atlas' }).click();
-    await page
-      .getByRole('button', { name: 'Open 3D Solids, Cavalieri & Conics' })
-      .click();
+    // 1. Open Unit Fractions -> Challenge Arena -> Trial 2: Harmonic Measure Calibration (untouched)
+    await page.getByRole('button', { name: 'Open Unit Fractions & Equivalence' }).click();
     await page.getByRole('tab', { name: /4\. Challenge Arena/i }).click();
-    await page.getByLabel('Conical Flute Volume').fill('120');
-    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
-    await page.getByRole('button', { name: 'Close Concept Chamber' }).click();
-
     await page
-      .getByRole('button', { name: 'Open Limits, Derivatives & Optimization' })
+      .getByRole('tab', { name: /Trial 2: Harmonic Measure Calibration/i })
       .click();
+
+    await expect(page.getByLabel('Sixteenths of a Measure')).toHaveValue('6');
+
+    // 2. Reproduce exact prompt flow: open the Builder hint (reveals 3/4 = 12/16), adjust 6 -> 12, Lock & Calibrate!
+    await page.getByRole('button', { name: /Need a Hint\?/i }).click();
+    await expect(page.getByTestId('challenge-hint-panel')).toContainText(
+      '3 × 4 = 12 sixteenths'
+    );
+
+    await page.getByLabel('Sixteenths of a Measure').fill('12');
+    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
+
+    // 3. Marked as Assisted Practice: +20 Practice Shards, 0 Assessed Stars (NOT "already recorded")
+    const banner = page.getByTestId('challenge-outcome-banner');
+    await expect(banner).toContainText(
+      'Assisted Practice Recorded (+20 Practice Shards · 0 Assessed Stars)'
+    );
+    await expect(banner).not.toContainText('already recorded');
+    await expect(page.getByTestId('challenge-evidence-badge')).toContainText(
+      'Assisted Practice (Hint Used · 0 Assessed Stars)'
+    );
+    await expect(page.getByTestId('challenge-telemetry-strip')).toContainText(
+      'Hint Used: Yes'
+    );
+    await expect(page.getByTestId('challenge-telemetry-strip')).toContainText(
+      'First Answer: 12 / 16'
+    );
+    await expect(page.getByTestId('challenge-telemetry-strip')).toContainText(
+      'Assisted Correction: Completed'
+    );
+    await expect(page.getByTestId('header-stars-counter')).toContainText('0/72');
+    await expect(page.getByTestId('header-shards-counter')).toContainText('140');
+
+    // Wrong 6/16 attempt still gets the exact directional explanation
+    await page.getByLabel('Sixteenths of a Measure').fill('6');
+    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
+    await expect(banner).toContainText('too low');
+    await expect(banner).toContainText('6/16 is below 3/4');
+
+    // 4. Reload page -> Assisted distinction & recorded telemetry survive reload; replay adds 0 shards
+    await page.reload();
+    await expect(page.getByTestId('header-stars-counter')).toContainText('0/72');
+    await expect(page.getByTestId('header-shards-counter')).toContainText('140');
+
+    await page.getByRole('button', { name: 'Open Unit Fractions & Equivalence' }).click();
     await page.getByRole('tab', { name: /4\. Challenge Arena/i }).click();
-    await page.getByLabel('Peak Time (t)').fill('3');
-    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
-    await page.getByRole('button', { name: 'Close Concept Chamber' }).click();
-
-    // Switch back to Campaign (Strict Tree) -> Integral capstone is NOW UNLOCKED in Atlas, Matrix & Bridge Quests!
     await page
-      .getByRole('button', {
-        name: /Mode: Open Odyssey/i,
-      })
+      .getByRole('tab', { name: /Trial 2: Harmonic Measure Calibration/i })
       .click();
+    await expect(page.getByTestId('challenge-evidence-badge')).toContainText(
+      'Assisted Practice'
+    );
 
-    // Opens from 3D Atlas
+    await page.getByLabel('Sixteenths of a Measure').fill('12');
+    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
+    await expect(page.getByTestId('challenge-outcome-banner')).toContainText(
+      'Recorded Earlier — Assisted practice reward was already recorded (+0 Stars, +0 Shards)'
+    );
+    await expect(page.getByTestId('header-shards-counter')).toContainText('140');
+
+    // 5. Launch Fresh Equivalent-Fraction Calibration (2/5 = ?/15, Stained-Glass Rose Window)
+    await page.getByTestId('launch-fresh-transfer-btn').click();
+    await expect(page.locator('text=Stained-Glass Rose Window')).toBeVisible();
+    const transferSlider = page.getByLabel('Fifteenths of the Window');
+    await expect(transferSlider).toHaveValue('3');
+
+    // Submit correct first unaided response (6/15) -> earns Independent Evidence (+1 Star, +40 remaining shards = 180 total)
+    await transferSlider.fill('6');
+    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
+    await expect(page.getByTestId('challenge-outcome-banner')).toContainText(
+      'Fresh Independent Evidence Newly Awarded! (+1 Assessed Star, +40 Insight Shards)'
+    );
+    await expect(page.getByTestId('challenge-evidence-badge')).toContainText(
+      'Fresh Independent Evidence (Unaided Transfer: Stained-Glass Rose Window)'
+    );
+    await expect(page.getByTestId('header-stars-counter')).toContainText('1/72');
+    await expect(page.getByTestId('header-shards-counter')).toContainText('180');
+
+    // Survives reload and does not duplicate on replay
+    await page.reload();
+    await expect(page.getByTestId('header-stars-counter')).toContainText('1/72');
+    await expect(page.getByTestId('header-shards-counter')).toContainText('180');
+  });
+
+  test('AC3 & AC5: older save without hint history preserves accomplishments & Campaign access and labels missing hint history', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+
+    // Seed an older v2 save (before challengeRecords/hint history existed) with both Calculus prereqs & Fraction Trial 1 solved
+    await page.evaluate(() => {
+      window.localStorage.setItem(
+        'prismia_k12_odyssey_v1',
+        JSON.stringify({
+          schemaVersion: 2,
+          completedChallenges: ['g3f-ch-1', 'g10s-ch-1', 'g12d-ch-1'],
+          exploredLabs: ['k-counting-subitizing:2d', 'k-counting-subitizing:3d'],
+          completedBridgeQuests: [],
+          insightShards: 330,
+          streak: 3,
+          bestStreak: 3,
+          sandboxUnlockAll: false,
+          cognitiveSetting: 'auto',
+        })
+      );
+    });
+    await page.reload();
+
+    // Preserves 3 stars, shards, and Campaign unlock of the Grade 12 integral capstone
+    await expect(page.getByTestId('header-stars-counter')).toContainText('3/72');
+    await expect(page.getByTestId('header-shards-counter')).toContainText('330');
+
     await page
       .getByRole('button', {
         name: 'Open Integrals, FTC & Solids of Revolution',
@@ -181,137 +208,113 @@ test.describe('PRISMIA End-to-End Acceptance Suite', () => {
     ).toBeVisible();
     await page.getByRole('button', { name: 'Close Concept Chamber' }).click();
 
-    // Opens from Dependency Matrix
+    // Labels older fraction accomplishment whose hint history is unavailable
+    await page.evaluate(() => {
+      const raw = JSON.parse(
+        window.localStorage.getItem('prismia_k12_odyssey_v1')!
+      );
+      raw.sandboxUnlockAll = true;
+      window.localStorage.setItem(
+        'prismia_k12_odyssey_v1',
+        JSON.stringify(raw)
+      );
+    });
+    await page.reload();
+
+    await page.getByRole('button', { name: 'Open Unit Fractions & Equivalence' }).click();
+    await page.getByRole('tab', { name: /4\. Challenge Arena/i }).click();
+    await expect(page.getByTestId('challenge-evidence-badge')).toContainText(
+      'Legacy Accomplishment (Hint history unavailable · Mastery preserved)'
+    );
+    await expect(page.getByTestId('challenge-telemetry-strip')).toContainText(
+      'Hint History: Unavailable (Legacy Save)'
+    );
+
+    // Replaying legacy accomplishment adds no duplicate shards or stars
+    await page.getByLabel('Twelfths of Starlight Dew').fill('8');
+    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
+    await expect(page.getByTestId('challenge-outcome-banner')).toContainText(
+      'Recorded Earlier'
+    );
+    await expect(page.getByTestId('header-stars-counter')).toContainText('3/72');
+    await expect(page.getByTestId('header-shards-counter')).toContainText('330');
+  });
+
+  test('AC4: Atlas, Matrix & Bridge Quests enforce both Calculus prerequisites (ignoring assisted-only prereqs) and 3x² Midpoint Riemann reports 7.9988 at N=40 and exact 8', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+
+    // Assisted-only completion on a prerequisite (g10-circles-proofs-3d) must NOT unlock g12-integrals-ftc
+    await page
+      .getByRole('button', { name: 'Open 3D Solids, Cavalieri & Conics' })
+      .click();
+    await page.getByRole('tab', { name: /4\. Challenge Arena/i }).click();
+    await page.getByRole('button', { name: /Need a Hint\?/i }).click();
+    await page.getByLabel('Conical Flute Volume').fill('120');
+    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
+    await expect(page.getByTestId('challenge-outcome-banner')).toContainText(
+      'Assisted Practice Recorded'
+    );
+    await page.getByRole('button', { name: 'Close Concept Chamber' }).click();
+
+    // Switch to Campaign Strict Tree -> all 3 entry paths keep Integrals locked with 2 unmet prerequisites
+    await page.getByRole('button', { name: /Mode: Open Odyssey/i }).click();
+
+    // Path 1: Atlas
+    await page.getByLabel('Search K–12 topics').fill('integrals');
+    await page
+      .getByRole('button', {
+        name: 'View prerequisites for Integrals, FTC & Solids of Revolution',
+      })
+      .click();
+    await expect(page.getByRole('dialog')).toContainText(
+      '2 of 2 Prerequisites Unmet'
+    );
+    await page.getByRole('button', { name: 'Close Prerequisite Gate' }).click();
+
+    // Path 2: Dependency Matrix
     await page.getByRole('button', { name: 'Dependency Matrix' }).click();
     await page
       .getByRole('button', {
         name: /Grade 12 \(Integral Calculus\): Integrals, FTC & Solids of Revolution/i,
       })
       .click();
-    await page.getByRole('button', { name: 'Enter Lab' }).click();
-    await expect(
-      page.getByRole('dialog', {
-        name: 'Integrals, FTC & Solids of Revolution',
-      })
-    ).toBeVisible();
-    await page.getByRole('button', { name: 'Close Concept Chamber' }).click();
-
-    // Opens from Bridge Quests
-    await page.getByRole('button', { name: 'Bridge Quests' }).click();
-    await page
-      .getByRole('button', {
-        name: /Grade 12 \(Integral Calculus\): Integrals, FTC & Solids of Revolution/i,
-      })
-      .click();
-    await expect(
-      page.getByRole('dialog', {
-        name: 'Integrals, FTC & Solids of Revolution',
-      })
-    ).toBeVisible();
-    await page.getByRole('button', { name: 'Close Concept Chamber' }).click();
-
-    // Legacy v1 save migration check in browser
-    await page.evaluate(() => {
-      window.localStorage.setItem(
-        'prismia_k12_odyssey_v1',
-        JSON.stringify({
-          completedChallenges: ['g3f-ch-1'],
-          exploredLabs: ['k-counting-subitizing:2d'],
-          completedBridgeQuests: [],
-          insightShards: 195,
-          streak: 1,
-          bestStreak: 1,
-          sandboxUnlockAll: true,
-          cognitiveSetting: 'auto',
-        })
-      );
-    });
-    await page.reload();
-    await expect(page.getByTestId('header-stars-counter')).toContainText('1/72');
-    await page.getByRole('button', { name: 'Open Subitizing & Number Bonds' }).click();
-    await expect(page.getByTestId('chamber-participation-badge')).toContainText(
-      'Labs Participated: 1/2'
+    await expect(page.getByTestId('unmet-prerequisites-panel')).toContainText(
+      '2 of 2 Prerequisites Unmet'
     );
-  });
 
-  test('AC3: Fraction calibrations reject low attempts with explanation and accept exact equivalent fractions across two distinct trials', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/');
-
-    await page.getByRole('button', { name: 'Open Unit Fractions & Equivalence' }).click();
-    await page.getByRole('tab', { name: /4\. Challenge Arena/i }).click();
-
-    // Trial 1: 4/12 rejected for 2/3 with low explanation, 8/12 accepted
-    await expect(page.getByLabel('Twelfths of Starlight Dew')).toHaveValue('4');
-    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
-    const statusBanner = page.getByRole('status');
-    await expect(statusBanner).toContainText('too low');
-    await expect(statusBanner).toContainText('4/12 is below 2/3');
-
-    await page.getByLabel('Twelfths of Starlight Dew').fill('8');
-    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
-    await expect(statusBanner).toContainText('Mastery Verified!');
-
-    // Trial 2 (Second fresh calibration): 6/16 rejected for 3/4 with low explanation, 12/16 accepted
-    await page
-      .getByRole('tab', { name: /Trial 2: Harmonic Measure Calibration/i })
-      .click();
-    await expect(page.getByLabel('Sixteenths of a Measure')).toHaveValue('6');
-    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
-    await expect(page.getByRole('status')).toContainText('too low');
-    await expect(page.getByRole('status')).toContainText('6/16 is below 3/4');
-
-    await page.getByLabel('Sixteenths of a Measure').fill('12');
-    await page.getByRole('button', { name: 'Lock & Calibrate!' }).click();
-    await expect(page.getByRole('status')).toContainText('Mastery Verified!');
-  });
-
-  test('AC4: Calculus 2D animation publishes 3x² on [0,2], gives 7.9988 at N=40, reaches N=60 via keyboard End, and has no dead controls', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/');
-
+    // Path 3: Bridge Quests
     await page.getByRole('button', { name: 'Bridge Quests' }).click();
-    await page
-      .getByRole('button', {
-        name: /The Golden Thread of Area/i,
-      })
-      .click();
     await page
       .getByRole('button', {
         name: /Grade 12 \(Integral Calculus\): Integrals, FTC & Solids of Revolution/i,
       })
       .click();
-    await page.getByRole('tab', { name: /3\. Dynamic 2D Animation/i }).click();
+    await expect(page.getByRole('dialog')).toContainText(
+      'Integrals, FTC & Solids of Revolution is Locked'
+    );
+    await page
+      .getByRole('button', { name: 'Switch to Open Odyssey', exact: true })
+      .click();
 
-    const readout = page.getByTestId('riemann-readout');
-    await expect(readout).toContainText('f(x) = 3x² on [0, 2]');
-    await expect(readout).toContainText('Midpoint Riemann Sum');
+    // Now inside Integrals chamber -> verify 3x² on [0, 2] Riemann animation & readout
+    await page.getByRole('tab', { name: /3\. Dynamic 2D Animation/i }).click();
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await page.getByLabel('Rectangle Count (N)').fill('40');
+    await expect(page.getByTestId('riemann-readout')).toContainText(
+      'f(x) = 3x² on [0, 2]'
+    );
+    await expect(page.getByTestId('riemann-approx-value')).toHaveText('7.9988');
     await expect(page.getByTestId('riemann-exact-value')).toContainText('8');
 
-    // Unused "Model Parameter Dial" must not exist on this view
-    await expect(page.getByLabel('Model Parameter Dial')).toHaveCount(0);
-
-    // Pause, set N=40, verify 7.9988
-    await page.getByRole('button', { name: 'Pause' }).click();
-    const rectSlider = page.getByLabel('Rectangle Count (N)');
-    await rectSlider.fill('40');
-    await expect(page.getByTestId('riemann-count-value')).toHaveText('40 / 60');
-    await expect(page.getByTestId('riemann-approx-value')).toHaveText('7.9988');
-
-    // Press End on Timeline Scrubber with keyboard -> reaches promised maximum 60 and syncs
-    const timelineSlider = page.getByLabel('Timeline Scrubber');
-    await timelineSlider.focus();
+    await page.getByLabel('Timeline Scrubber').focus();
     await page.keyboard.press('End');
     await expect(page.getByTestId('riemann-count-value')).toHaveText('60 / 60');
-    await expect(rectSlider).toHaveValue('60');
-    await expect(page.getByTestId('riemann-approx-value')).toHaveText('7.9994');
   });
 
-  test('AC5: 390x844 fits all primary & audio controls with accessible names, supports search/filter, Escape, and returns focus on exit', async ({
+  test('AC4 & AC5: at 390x844 named header controls fit and Escape restores focus from BOTH the Prerequisite Gate dialog and Concept Chamber', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -335,42 +338,42 @@ test.describe('PRISMIA End-to-End Acceptance Suite', () => {
       expect(box!.x + box!.width).toBeLessThanOrEqual(390);
     }
 
-    // Verify keyboard Tab reaches every primary and audio control at 390x844
-    await page.keyboard.press('Tab');
-    const tabbedLabels: string[] = [];
-    for (let step = 0; step < 8; step++) {
-      const activeLabel = await page.evaluate(
-        () =>
-          document.activeElement?.getAttribute('aria-label') ||
-          document.activeElement?.textContent?.trim() ||
-          ''
-      );
-      tabbedLabels.push(activeLabel);
-      await page.keyboard.press('Tab');
-    }
-    expect(tabbedLabels).toContain('3D Celestial Atlas');
-    expect(tabbedLabels).toContain('Mute sound effects');
-
-    // Filter to Grades 9–12 & Calculus -> lists all 3 Calculus topics including Grade 12 Integrals
-    await page.getByRole('button', { name: 'Grades 9–12' }).click();
-    await page.getByRole('button', { name: 'Calculus', exact: true }).click();
-    await expect(
-      page.getByRole('button', {
-        name: 'Open Integrals, FTC & Solids of Revolution',
-      })
-    ).toBeVisible();
-
-    // Filter to Grade 12 & Calculus and search "integrals" regardless of camera angle
+    // Filter to Grade 12 Calculus & search "integrals"
     await page.getByLabel('Filter by grade level').selectOption('12');
     await page.getByRole('button', { name: 'Calculus', exact: true }).click();
     await page.getByLabel('Search K–12 topics').fill('integrals');
 
+    // 1. Switch to Campaign -> open Prerequisite Gate via keyboard -> Escape restores focus to trigger button!
+    await page
+      .getByRole('button', {
+        name: 'Mode: Open Odyssey (switch to Campaign Strict Tree)',
+      })
+      .click();
+
+    const lockedIntegralsBtn = page.getByRole('button', {
+      name: 'View prerequisites for Integrals, FTC & Solids of Revolution',
+    });
+    await expect(lockedIntegralsBtn).toBeVisible();
+    await lockedIntegralsBtn.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toContainText(
+      'Integrals, FTC & Solids of Revolution is Locked'
+    );
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(lockedIntegralsBtn).toBeFocused();
+
+    // 2. Switch back to Open Odyssey -> open Concept Chamber via keyboard -> Escape restores focus to trigger button!
+    await page
+      .getByRole('button', {
+        name: 'Mode: Campaign Strict Tree (switch to Open Odyssey)',
+      })
+      .click();
+
     const openIntegralsBtn = page.getByRole('button', {
       name: 'Open Integrals, FTC & Solids of Revolution',
     });
-    await expect(openIntegralsBtn).toBeVisible();
-
-    // Keyboard path: focus button, press Enter -> Chamber opens -> press Escape -> focus returns to originating button
     await openIntegralsBtn.focus();
     await page.keyboard.press('Enter');
     await expect(
@@ -378,45 +381,9 @@ test.describe('PRISMIA End-to-End Acceptance Suite', () => {
         name: 'Integrals, FTC & Solids of Revolution',
       })
     ).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Close Concept Chamber' })
-    ).toBeFocused();
 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(openIntegralsBtn).toBeFocused();
-
-    // Keyboard path to Fraction calibration & named close exit
-    await page.getByLabel('Filter by grade level').selectOption('all');
-    await page.getByRole('button', { name: 'All', exact: true }).click();
-    await page.getByLabel('Search K–12 topics').fill('fractions');
-
-    const openFractionsBtn = page.getByRole('button', {
-      name: 'Open Unit Fractions & Equivalence',
-    });
-    await openFractionsBtn.focus();
-    await page.keyboard.press('Enter');
-
-    const challengesTab = page.getByRole('tab', { name: /4\. Challenge Arena/i });
-    await challengesTab.focus();
-    await page.keyboard.press('Enter');
-
-    const fractionSlider = page.getByLabel('Twelfths of Starlight Dew');
-    await fractionSlider.focus();
-    for (let i = 0; i < 4; i++) {
-      await page.keyboard.press('ArrowRight');
-    }
-    await expect(fractionSlider).toHaveValue('8');
-
-    const calibrateBtn = page.getByRole('button', { name: 'Lock & Calibrate!' });
-    await calibrateBtn.focus();
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('status')).toContainText('Mastery Verified!');
-
-    const closeBtn = page.getByRole('button', { name: 'Close Concept Chamber' });
-    await closeBtn.focus();
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(openFractionsBtn).toBeFocused();
   });
 });

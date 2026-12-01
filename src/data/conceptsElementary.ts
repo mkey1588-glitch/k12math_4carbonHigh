@@ -861,6 +861,86 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
           theorist: 'Equivalence class scaling: (2, 3) ~ 4·(2, 3) = (8, 12).',
         },
         deepWhyExplanation: 'Splitting thirds into 4 sub-parts each turns 3rds into 12ths, scaling 2 slices to 2 × 4 = 8 twelfths.',
+        freshTransferVariants: [
+          {
+            id: 'g3f-ch-1-tx1',
+            title: 'Greenhouse Rainwater Gauge',
+            storyContext:
+              'Botanist Sol’s herb terrace needs 3/5 of a barrel of rainwater, and the glass sight-gauge is etched into 15 equal divisions (15ths)!',
+            prompt:
+              'Unaided Transfer Check: Dial how many 1/15th marks equal exactly 3/5 of a barrel!',
+            formulaHintLatex: '\\frac{3}{5} = \\frac{\\text{?}}{15}',
+            sliderConfig: {
+              label: 'Fifteenths of Rainwater',
+              unit: '/ 15',
+              min: 1,
+              max: 15,
+              step: 1,
+              initial: 5,
+              target: 9,
+              tolerance: 0,
+              livePreviewFormula: '{v}/15 vs target 3/5',
+              lowDiagnostic:
+                '{v}/15 is below 3/5 because each 1/5 equals 3/15, so three fifths requires 3 × 3 = 9 fifteenths.',
+              highDiagnostic:
+                '{v}/15 exceeds 3/5 (9/15) because three 1/5 slices equal 3 × 3 = 9 fifteenths.',
+            },
+            deepWhyExplanation:
+              'Subdividing each fifth into 3 equal parts creates 15ths, scaling 3 fifths to 3 × 3 = 9 fifteenths (9/15 = 3/5)!',
+          },
+          {
+            id: 'g3f-ch-1-tx2',
+            title: 'Airship Brass Compass Ring',
+            storyContext:
+              'Navigator Rhea sweeps 5/6 of an arc on a brass astrolabe ring divided into 18 equal sectors (18ths)!',
+            prompt:
+              'Unaided Transfer Check: Dial how many 1/18th sectors equal exactly 5/6 of the ring!',
+            formulaHintLatex: '\\frac{5}{6} = \\frac{\\text{?}}{18}',
+            sliderConfig: {
+              label: 'Eighteenths of the Ring',
+              unit: '/ 18',
+              min: 1,
+              max: 18,
+              step: 1,
+              initial: 8,
+              target: 15,
+              tolerance: 0,
+              livePreviewFormula: '{v}/18 vs target 5/6',
+              lowDiagnostic:
+                '{v}/18 is below 5/6 because each 1/6 equals 3/18, so five sixths requires 5 × 3 = 15 eighteenths.',
+              highDiagnostic:
+                '{v}/18 exceeds 5/6 (15/18) because five 1/6 sectors equal 5 × 3 = 15 eighteenths.',
+            },
+            deepWhyExplanation:
+              'Each sixth splits into 3 eighteenths, scaling 5 sixths to 5 × 3 = 15 eighteenths (15/18 = 5/6)!',
+          },
+          {
+            id: 'g3f-ch-1-tx3',
+            title: 'Observatory Dome Shutter',
+            storyContext:
+              'Astronomer Jin opens 3/7 of the observatory dome track, which locks along 21 equal gear notches (21sts)!',
+            prompt:
+              'Unaided Transfer Check: Dial how many 1/21st notches equal exactly 3/7 of the track!',
+            formulaHintLatex: '\\frac{3}{7} = \\frac{\\text{?}}{21}',
+            sliderConfig: {
+              label: 'Twenty-Firsts of the Track',
+              unit: '/ 21',
+              min: 1,
+              max: 21,
+              step: 1,
+              initial: 6,
+              target: 9,
+              tolerance: 0,
+              livePreviewFormula: '{v}/21 vs target 3/7',
+              lowDiagnostic:
+                '{v}/21 is below 3/7 because each 1/7 equals 3/21, so three sevenths requires 3 × 3 = 9 twenty-firsts.',
+              highDiagnostic:
+                '{v}/21 exceeds 3/7 (9/21) because three 1/7 segments equal 3 × 3 = 9 twenty-firsts.',
+            },
+            deepWhyExplanation:
+              'Tripling sevenths into 21sts scales 3 sevenths to 3 × 3 = 9 twenty-firsts (9/21 = 3/7)!',
+          },
+        ],
       },
       {
         id: 'g3f-ch-3',
@@ -891,6 +971,86 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
           theorist: 'Rational equivalence scaling: (3, 4) ~ 4·(3, 4) = (12, 16).',
         },
         deepWhyExplanation: 'Subdividing fourths into 4 equal parts each creates 16ths, scaling 3 fourths to 3 × 4 = 12 sixteenths (12/16 = 3/4).',
+        freshTransferVariants: [
+          {
+            id: 'g3f-ch-3-tx1',
+            title: 'Stained-Glass Rose Window',
+            storyContext:
+              'Artisan Kael tints 2/5 of a circular rose window in sapphire glass, and the lead frame divides the window into 15 equal panes (15ths)!',
+            prompt:
+              'Unaided Transfer Check: Dial how many 1/15th panes equal exactly 2/5 of the window!',
+            formulaHintLatex: '\\frac{2}{5} = \\frac{\\text{?}}{15}',
+            sliderConfig: {
+              label: 'Fifteenths of the Window',
+              unit: '/ 15',
+              min: 1,
+              max: 15,
+              step: 1,
+              initial: 3,
+              target: 6,
+              tolerance: 0,
+              livePreviewFormula: '{v}/15 vs target 2/5',
+              lowDiagnostic:
+                '{v}/15 is below 2/5 because each 1/5 equals 3/15, so two fifths requires 2 × 3 = 6 fifteenths.',
+              highDiagnostic:
+                '{v}/15 exceeds 2/5 (6/15) because two 1/5 sections equal 2 × 3 = 6 fifteenths.',
+            },
+            deepWhyExplanation:
+              'Subdividing each fifth into 3 equal panes creates 15ths, scaling 2 fifths to 2 × 3 = 6 fifteenths (6/15 = 2/5)!',
+          },
+          {
+            id: 'g3f-ch-3-tx2',
+            title: 'Solar Capacitor Rack',
+            storyContext:
+              'Chief Engineer Tala allocates 5/7 of a solar capacitor rack to shield generators, and the rack holds 14 equal battery cells (14ths)!',
+            prompt:
+              'Unaided Transfer Check: Dial how many 1/14th cells equal exactly 5/7 of the rack!',
+            formulaHintLatex: '\\frac{5}{7} = \\frac{\\text{?}}{14}',
+            sliderConfig: {
+              label: 'Fourteenths of the Rack',
+              unit: '/ 14',
+              min: 1,
+              max: 14,
+              step: 1,
+              initial: 5,
+              target: 10,
+              tolerance: 0,
+              livePreviewFormula: '{v}/14 vs target 5/7',
+              lowDiagnostic:
+                '{v}/14 is below 5/7 because each 1/7 equals 2/14, so five sevenths requires 5 × 2 = 10 fourteenths.',
+              highDiagnostic:
+                '{v}/14 exceeds 5/7 (10/14) because five 1/7 banks equal 5 × 2 = 10 fourteenths.',
+            },
+            deepWhyExplanation:
+              'Doubling sevenths into 14ths scales 5 sevenths to 5 × 2 = 10 fourteenths (10/14 = 5/7)!',
+          },
+          {
+            id: 'g3f-ch-3-tx3',
+            title: 'Kiln Ceramic Tile Tray',
+            storyContext:
+              'Potter Mira glazes 4/9 of a kiln tray in celadon green, and the tray holds 18 equal square tiles (18ths)!',
+            prompt:
+              'Unaided Transfer Check: Dial how many 1/18th tiles equal exactly 4/9 of the tray!',
+            formulaHintLatex: '\\frac{4}{9} = \\frac{\\text{?}}{18}',
+            sliderConfig: {
+              label: 'Eighteenths of the Tray',
+              unit: '/ 18',
+              min: 1,
+              max: 18,
+              step: 1,
+              initial: 5,
+              target: 8,
+              tolerance: 0,
+              livePreviewFormula: '{v}/18 vs target 4/9',
+              lowDiagnostic:
+                '{v}/18 is below 4/9 because each 1/9 equals 2/18, so four ninths requires 4 × 2 = 8 eighteenths.',
+              highDiagnostic:
+                '{v}/18 exceeds 4/9 (8/18) because four 1/9 pairs equal 4 × 2 = 8 eighteenths.',
+            },
+            deepWhyExplanation:
+              'Splitting ninths in two makes 18ths, scaling 4 ninths to 4 × 2 = 8 eighteenths (8/18 = 4/9)!',
+          },
+        ],
       },
       {
         id: 'g3f-ch-2',

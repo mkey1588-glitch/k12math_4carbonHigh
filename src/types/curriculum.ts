@@ -85,6 +85,37 @@ export type Animation2DMode =
   | 'tangent-zoom'
   | 'riemann-accumulator';
 
+export interface SliderCalibrationConfig {
+  label: string;
+  unit: string;
+  min: number;
+  max: number;
+  step: number;
+  initial: number;
+  target: number;
+  tolerance: number;
+  secondaryLabel?: string;
+  secondaryMin?: number;
+  secondaryMax?: number;
+  secondaryStep?: number;
+  secondaryInitial?: number;
+  secondaryTarget?: number;
+  secondaryTolerance?: number;
+  livePreviewFormula: string;
+  lowDiagnostic?: string;
+  highDiagnostic?: string;
+}
+
+export interface FreshTransferVariant {
+  id: string;
+  title: string;
+  storyContext: string;
+  prompt: string;
+  formulaHintLatex: string;
+  sliderConfig: SliderCalibrationConfig;
+  deepWhyExplanation: string;
+}
+
 export interface InteractiveChallengeQuestion {
   id: string;
   title: string;
@@ -93,26 +124,9 @@ export interface InteractiveChallengeQuestion {
   formulaHintLatex?: string;
   /** Interactive parameter dial challenge OR precision answer with diagnostic feedback */
   mode: 'slider-target' | 'multi-choice-diagnostic';
-  sliderConfig?: {
-    label: string;
-    unit: string;
-    min: number;
-    max: number;
-    step: number;
-    initial: number;
-    target: number;
-    tolerance: number;
-    secondaryLabel?: string;
-    secondaryMin?: number;
-    secondaryMax?: number;
-    secondaryStep?: number;
-    secondaryInitial?: number;
-    secondaryTarget?: number;
-    secondaryTolerance?: number;
-    livePreviewFormula: string;
-    lowDiagnostic?: string;
-    highDiagnostic?: string;
-  };
+  sliderConfig?: SliderCalibrationConfig;
+  /** Fresh unaided transfer items offered when a learner needed the full-solution hint */
+  freshTransferVariants?: FreshTransferVariant[];
   options?: {
     label: string;
     latex?: string;

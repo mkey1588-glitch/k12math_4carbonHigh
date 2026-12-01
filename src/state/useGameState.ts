@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { CognitiveStageId } from '../types/curriculum';
 import {
   CONCEPT_MAP,
@@ -9,12 +9,55 @@ import { soundEngine } from '../audio/soundEngine';
 
 export const STORAGE_KEY = 'prismia_k12_odyssey_v1';
 
+export const FULL_ASSESSMENT_SHARDS = 60;
+export const ASSISTED_PRACTICE_SHARDS = 20;
+
 export type CognitiveModeSetting = 'auto' | CognitiveStageId;
 
+export type EvidenceOrigin =
+  | 'unattempted'
+  | 'assisted'
+  | 'independent'
+  | 'independent-transfer'
+  | 'legacy-unverified-hint';
+
+export interface ChallengeEvidenceRecord {
+  evidence: EvidenceOrigin;
+  hintUsed: boolean;
+  hintHistoryAvailable: boolean;
+  firstSubmittedAnswer: string | null;
+  assistedCompleted: boolean;
+  shardsClaimed: number;
+  transferVariantIndex: number;
+  transferAttemptsOnCurrent: number;
+  transferVerifiedTitle?: string;
+}
+
+export type TransactionOutcomeKind =
+  | 'incorrect'
+  | 'first-award'
+  | 'assisted-practice'
+  | 'previously-awarded';
+
+export interface ChallengeTransactionOutcome {
+  kind: TransactionOutcomeKind;
+  evidence: EvidenceOrigin;
+  starsDelta: number;
+  shardsDelta: number;
+  record: ChallengeEvidenceRecord;
+  /** True when fresh transfer failed its 1st-try unaided requirement and solved on 2nd+ try */
+  requiresFreshVariantForIndependent?: boolean;
+}
+
 export interface GameProgressState {
-  schemaVersion: 2;
-  /** Assessed challenge completions (the ONLY source of Mastery Stars & Campaign unlocks) */
+  schemaVersion: 3;
+  /**
+   * Challenges carrying verified independent/transfer evidence or preserved legacy mastery.
+   * Assisted-only completions are NOT added here until a fresh unaided transfer succeeds.
+   */
   completedChallenges: string[];
+  /** Per-challenge telemetry & evidence provenance surviving reload */
+  challengeRecords: Record<string, ChallengeEvidenceRecord>;
   /** Solved cross-grade synthesis Bridge Quests */
   completedBridgeQuests: string[];
   /** Distinct exploratory lab participation tokens (`${nodeId}:3d` | `${nodeId}:2d`) — never grants stars */
@@ -26,9 +69,23 @@ export interface GameProgressState {
   cognitiveSetting: CognitiveModeSetting;
 }
 
+export function createEmptyEvidenceRecord(): ChallengeEvidenceRecord {
+  return {
+    evidence: 'unattempted',
+    hintUsed: false,
+    hintHistoryAvailable: true,
+    firstSubmittedAnswer: null,
+    assistedCompleted: false,
+    shardsClaimed: 0,
+    transferVariantIndex: 0,
+    transferAttemptsOnCurrent: 0,
+  };
+}
+
 export const DEFAULT_STATE: GameProgressState = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   completedChallenges: [],
+  challengeRecords: {},
   completedBridgeQuests: [],
   exploredLabs: [],
   insightShards: 120,
@@ -44,6 +101,20 @@ const VALID_COGNITIVE_SETTINGS: ReadonlySet<string> = new Set([
   'builder',
   'architect',
   'theorist',
+]);
+
+const VALID_EVIDENCE_ORIGINS: ReadonlySet<string> = new Set([
+  'unattempted',
+  'assisted',
+  'independent',
+  'independent-transfer',
+  'legacy-unverified-hint',
+]);
+
+const MASTERED_EVIDENCE_ORIGINS: ReadonlySet<EvidenceOrigin> = new Set([
+  'independent',
+  'independent-transfer',
+  'legacy-unverified-hint',
 ]);
 
 function isValidLabToken(token: unknown): token is string {
@@ -67,24 +138,116 @@ function uniqueStrings(items: unknown, predicate: (val: string) => boolean): str
   return out;
 }
 
+function sanitizeEvidenceRecord(raw: unknown): ChallengeEvidenceRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const evidence: EvidenceOrigin =
+    typeof r.evidence === 'string' && VALID_EVIDENCE_ORIGINS.has(r.evidence)
+      ? (r.evidence as EvidenceOrigin)
+      : 'unattempted';
+  return {
+    evidence,
+    hintUsed: Boolean(r.hintUsed),
+    hintHistoryAvailable:
+      typeof r.hintHistoryAvailable === 'boolean'
+        ? r.hintHistoryAvailable
+        : evidence !== 'legacy-unverified-hint',
+    firstSubmittedAnswer:
+      typeof r.firstSubmittedAnswer === 'string' ? r.firstSubmittedAnswer : null,
+    assistedCompleted: Boolean(r.assistedCompleted),
+    shardsClaimed:
+      typeof r.shardsClaimed === 'number' &&
+      Number.isFinite(r.shardsClaimed) &&
+      r.shardsClaimed >= 0
+        ? Math.min(FULL_ASSESSMENT_SHARDS, Math.floor(r.shardsClaimed))
+        : 0,
+    transferVariantIndex:
+      typeof r.transferVariantIndex === 'number' &&
+      Number.isFinite(r.transferVariantIndex) &&
+      r.transferVariantIndex >= 0
+        ? Math.floor(r.transferVariantIndex)
+        : 0,
+    transferAttemptsOnCurrent:
+      typeof r.transferAttemptsOnCurrent === 'number' &&
+      Number.isFinite(r.transferAttemptsOnCurrent) &&
+      r.transferAttemptsOnCurrent >= 0
+        ? Math.floor(r.transferAttemptsOnCurrent)
+        : 0,
+    transferVerifiedTitle:
+      typeof r.transferVerifiedTitle === 'string'
+        ? r.transferVerifiedTitle
+        : undefined,
+  };
+}
+
 /**
- * Upgrades legacy v1 saves or normalizes v2 saves:
- * - Preserves prior exploratory lab participation (`exploredLabs` / `participationLabs`)
- * - Preserves genuine solved challenges verified against `VALID_CHALLENGE_IDS`
- * - Discards any unverified legacy mastery/star claims without retained assessment evidence
+ * Upgrades legacy v1/v2 saves or normalizes v3 saves:
+ * - Preserves exploratory lab participation (`exploredLabs` / `participationLabs`)
+ * - Preserves acknowledged legacy `completedChallenges` accomplishments & Campaign access
+ * - Labels older completed records lacking hint history as `'legacy-unverified-hint'`
+ * - Retains v3 `challengeRecords` (assisted vs independent vs transfer, hint use, first answer)
  */
 export function migrateSaveState(rawParsed: unknown): GameProgressState {
   if (!rawParsed || typeof rawParsed !== 'object') {
     return { ...DEFAULT_STATE };
   }
   const rec = rawParsed as Record<string, unknown>;
+  const isV3 = rec.schemaVersion === 3 && rec.challengeRecords && typeof rec.challengeRecords === 'object';
 
   const rawChallenges = Array.isArray(rec.assessedChallenges)
     ? rec.assessedChallenges
     : rec.completedChallenges;
-  const completedChallenges = uniqueStrings(rawChallenges, (id) =>
+  const legacyCompletedList = uniqueStrings(rawChallenges, (id) =>
     VALID_CHALLENGE_IDS.has(id)
   );
+
+  const challengeRecords: Record<string, ChallengeEvidenceRecord> = {};
+  if (rec.challengeRecords && typeof rec.challengeRecords === 'object') {
+    for (const [cid, val] of Object.entries(
+      rec.challengeRecords as Record<string, unknown>
+    )) {
+      if (!VALID_CHALLENGE_IDS.has(cid)) continue;
+      const sanitized = sanitizeEvidenceRecord(val);
+      if (sanitized) {
+        challengeRecords[cid] = sanitized;
+      }
+    }
+  }
+
+  const completedSet = new Set<string>();
+
+  for (const cid of legacyCompletedList) {
+    const existing = challengeRecords[cid];
+    if (isV3 && existing) {
+      if (MASTERED_EVIDENCE_ORIGINS.has(existing.evidence)) {
+        completedSet.add(cid);
+        challengeRecords[cid] = {
+          ...existing,
+          shardsClaimed: Math.max(existing.shardsClaimed, FULL_ASSESSMENT_SHARDS),
+        };
+      }
+    } else {
+      // Legacy v1/v2 accomplishment: preserve mastery & access, label missing hint history!
+      completedSet.add(cid);
+      challengeRecords[cid] = {
+        evidence: 'legacy-unverified-hint',
+        hintUsed: false,
+        hintHistoryAvailable: false,
+        firstSubmittedAnswer: existing?.firstSubmittedAnswer ?? null,
+        assistedCompleted: false,
+        shardsClaimed: FULL_ASSESSMENT_SHARDS,
+        transferVariantIndex: 0,
+        transferAttemptsOnCurrent: 0,
+      };
+    }
+  }
+
+  // Also ensure any v3 record with mastered evidence is reflected in completedSet
+  for (const [cid, cRec] of Object.entries(challengeRecords)) {
+    if (MASTERED_EVIDENCE_ORIGINS.has(cRec.evidence)) {
+      completedSet.add(cid);
+    }
+  }
 
   const rawLabs = Array.isArray(rec.participationLabs)
     ? rec.participationLabs
@@ -96,7 +259,9 @@ export function migrateSaveState(rawParsed: unknown): GameProgressState {
   );
 
   const insightShards =
-    typeof rec.insightShards === 'number' && Number.isFinite(rec.insightShards) && rec.insightShards >= 0
+    typeof rec.insightShards === 'number' &&
+    Number.isFinite(rec.insightShards) &&
+    rec.insightShards >= 0
       ? Math.floor(rec.insightShards)
       : DEFAULT_STATE.insightShards;
 
@@ -106,7 +271,9 @@ export function migrateSaveState(rawParsed: unknown): GameProgressState {
       : 0;
 
   const bestStreak =
-    typeof rec.bestStreak === 'number' && Number.isFinite(rec.bestStreak) && rec.bestStreak >= 0
+    typeof rec.bestStreak === 'number' &&
+    Number.isFinite(rec.bestStreak) &&
+    rec.bestStreak >= 0
       ? Math.max(streak, Math.floor(rec.bestStreak))
       : streak;
 
@@ -122,8 +289,9 @@ export function migrateSaveState(rawParsed: unknown): GameProgressState {
       : 'auto';
 
   return {
-    schemaVersion: 2,
-    completedChallenges,
+    schemaVersion: 3,
+    completedChallenges: [...completedSet],
+    challengeRecords,
     completedBridgeQuests,
     exploredLabs,
     insightShards,
@@ -135,8 +303,8 @@ export function migrateSaveState(rawParsed: unknown): GameProgressState {
 }
 
 /**
- * Computes 0–3 Mastery Stars strictly from assessed challenge completions.
- * Exploratory 3D/2D lab visits earn participation only and never award stars.
+ * Computes 0–3 Mastery Stars strictly from independent, transfer-verified, or preserved legacy completions.
+ * Exploratory 3D/2D lab visits and assisted-only completions never award stars.
  */
 export function computeAssessedStars(
   challengeIds: readonly string[],
@@ -153,6 +321,345 @@ export function computeAssessedStars(
   return Math.min(2, solvedCount);
 }
 
+/**
+ * Pure reducer recording that a learner opened the scaffold hint on a challenge.
+ * If the challenge is not yet independently/legacy mastered, `hintUsed` is persisted.
+ */
+export function applyHintOpened(
+  prev: GameProgressState,
+  challengeId: string
+): GameProgressState {
+  if (!VALID_CHALLENGE_IDS.has(challengeId)) return prev;
+  const existing =
+    prev.challengeRecords[challengeId] ?? createEmptyEvidenceRecord();
+  if (MASTERED_EVIDENCE_ORIGINS.has(existing.evidence)) {
+    return prev;
+  }
+  if (existing.hintUsed) return prev;
+  return {
+    ...prev,
+    challengeRecords: {
+      ...prev.challengeRecords,
+      [challengeId]: {
+        ...existing,
+        hintUsed: true,
+        hintHistoryAvailable: true,
+      },
+    },
+  };
+}
+
+export interface ChallengeAttemptInput {
+  nodeId: string;
+  nodeChallengeIds: readonly string[];
+  challengeId: string;
+  correct: boolean;
+  submittedAnswer: string;
+  isFreshTransfer?: boolean;
+  transferVariantTitle?: string;
+}
+
+/**
+ * Pure deterministic scoring transaction reducer returning `{ nextState, outcome }`.
+ */
+export function applyChallengeTransaction(
+  prev: GameProgressState,
+  input: ChallengeAttemptInput
+): { nextState: GameProgressState; outcome: ChallengeTransactionOutcome } {
+  const {
+    nodeChallengeIds,
+    challengeId,
+    correct,
+    submittedAnswer,
+    isFreshTransfer = false,
+    transferVariantTitle,
+  } = input;
+
+  const existing =
+    prev.challengeRecords[challengeId] ?? createEmptyEvidenceRecord();
+
+  if (!VALID_CHALLENGE_IDS.has(challengeId)) {
+    return {
+      nextState: prev,
+      outcome: {
+        kind: 'incorrect',
+        evidence: existing.evidence,
+        starsDelta: 0,
+        shardsDelta: 0,
+        record: existing,
+      },
+    };
+  }
+
+  const prevNodeStars = computeAssessedStars(
+    nodeChallengeIds,
+    prev.completedChallenges
+  );
+  const alreadyMastered = prev.completedChallenges.includes(challengeId);
+
+  // Branch 1: Fresh Equivalent-Fraction Transfer Attempt
+  if (isFreshTransfer) {
+    if (!correct) {
+      const nextRec: ChallengeEvidenceRecord = {
+        ...existing,
+        transferAttemptsOnCurrent: existing.transferAttemptsOnCurrent + 1,
+      };
+      return {
+        nextState: {
+          ...prev,
+          streak: 0,
+          challengeRecords: {
+            ...prev.challengeRecords,
+            [challengeId]: nextRec,
+          },
+        },
+        outcome: {
+          kind: 'incorrect',
+          evidence: nextRec.evidence,
+          starsDelta: 0,
+          shardsDelta: 0,
+          record: nextRec,
+        },
+      };
+    }
+
+    if (alreadyMastered) {
+      return {
+        nextState: prev,
+        outcome: {
+          kind: 'previously-awarded',
+          evidence: existing.evidence,
+          starsDelta: 0,
+          shardsDelta: 0,
+          record: existing,
+        },
+      };
+    }
+
+    // Correct FIRST unaided response on this fresh calibration -> Independent Evidence!
+    if (existing.transferAttemptsOnCurrent === 0) {
+      const shardsDelta = Math.max(
+        0,
+        FULL_ASSESSMENT_SHARDS - existing.shardsClaimed
+      );
+      const nextCompleted = [...prev.completedChallenges, challengeId];
+      const newNodeStars = computeAssessedStars(nodeChallengeIds, nextCompleted);
+      const starsDelta = Math.max(0, newNodeStars - prevNodeStars);
+      const nextStreak = prev.streak + 1;
+      const nextRec: ChallengeEvidenceRecord = {
+        ...existing,
+        evidence: 'independent-transfer',
+        hintHistoryAvailable: true,
+        shardsClaimed: existing.shardsClaimed + shardsDelta,
+        transferAttemptsOnCurrent: 1,
+        transferVerifiedTitle: transferVariantTitle,
+      };
+      return {
+        nextState: {
+          ...prev,
+          completedChallenges: nextCompleted,
+          challengeRecords: {
+            ...prev.challengeRecords,
+            [challengeId]: nextRec,
+          },
+          insightShards: prev.insightShards + shardsDelta,
+          streak: nextStreak,
+          bestStreak: Math.max(prev.bestStreak, nextStreak),
+        },
+        outcome: {
+          kind: 'first-award',
+          evidence: 'independent-transfer',
+          starsDelta,
+          shardsDelta,
+          record: nextRec,
+        },
+      };
+    }
+
+    // Solved on 2nd+ try of the same transfer item -> practice credit only, prompt next fresh item
+    const shardsDelta = Math.max(
+      0,
+      ASSISTED_PRACTICE_SHARDS - existing.shardsClaimed
+    );
+    const nextRec: ChallengeEvidenceRecord = {
+      ...existing,
+      evidence: 'assisted',
+      assistedCompleted: true,
+      shardsClaimed: existing.shardsClaimed + shardsDelta,
+      transferAttemptsOnCurrent: existing.transferAttemptsOnCurrent + 1,
+    };
+    return {
+      nextState: {
+        ...prev,
+        challengeRecords: {
+          ...prev.challengeRecords,
+          [challengeId]: nextRec,
+        },
+        insightShards: prev.insightShards + shardsDelta,
+      },
+      outcome: {
+        kind: 'assisted-practice',
+        evidence: 'assisted',
+        starsDelta: 0,
+        shardsDelta,
+        record: nextRec,
+        requiresFreshVariantForIndependent: true,
+      },
+    };
+  }
+
+  // Branch 2: Base Challenge Attempt
+  const firstSubmittedAnswer =
+    existing.firstSubmittedAnswer ?? submittedAnswer;
+
+  if (!correct) {
+    const nextRec: ChallengeEvidenceRecord = alreadyMastered
+      ? existing
+      : {
+          ...existing,
+          firstSubmittedAnswer,
+          hintHistoryAvailable: true,
+        };
+    return {
+      nextState: {
+        ...prev,
+        streak: 0,
+        challengeRecords: {
+          ...prev.challengeRecords,
+          [challengeId]: nextRec,
+        },
+      },
+      outcome: {
+        kind: 'incorrect',
+        evidence: nextRec.evidence,
+        starsDelta: 0,
+        shardsDelta: 0,
+        record: nextRec,
+      },
+    };
+  }
+
+  // Correct on Base Challenge:
+  if (alreadyMastered) {
+    return {
+      nextState: prev,
+      outcome: {
+        kind: 'previously-awarded',
+        evidence: existing.evidence,
+        starsDelta: 0,
+        shardsDelta: 0,
+        record: existing,
+      },
+    };
+  }
+
+  // Hint was used before solving -> Assisted Practice (no stars, one-time practice shards)
+  if (existing.hintUsed) {
+    if (existing.assistedCompleted) {
+      return {
+        nextState: prev,
+        outcome: {
+          kind: 'previously-awarded',
+          evidence: 'assisted',
+          starsDelta: 0,
+          shardsDelta: 0,
+          record: existing,
+        },
+      };
+    }
+
+    const shardsDelta = Math.max(
+      0,
+      ASSISTED_PRACTICE_SHARDS - existing.shardsClaimed
+    );
+    const nextRec: ChallengeEvidenceRecord = {
+      ...existing,
+      evidence: 'assisted',
+      hintHistoryAvailable: true,
+      firstSubmittedAnswer,
+      assistedCompleted: true,
+      shardsClaimed: existing.shardsClaimed + shardsDelta,
+    };
+    return {
+      nextState: {
+        ...prev,
+        challengeRecords: {
+          ...prev.challengeRecords,
+          [challengeId]: nextRec,
+        },
+        insightShards: prev.insightShards + shardsDelta,
+      },
+      outcome: {
+        kind: 'assisted-practice',
+        evidence: 'assisted',
+        starsDelta: 0,
+        shardsDelta,
+        record: nextRec,
+      },
+    };
+  }
+
+  // Genuine Unaided First Award -> Independent Mastery!
+  const shardsDelta = Math.max(
+    0,
+    FULL_ASSESSMENT_SHARDS - existing.shardsClaimed
+  );
+  const nextCompleted = [...prev.completedChallenges, challengeId];
+  const newNodeStars = computeAssessedStars(nodeChallengeIds, nextCompleted);
+  const starsDelta = Math.max(0, newNodeStars - prevNodeStars);
+  const nextStreak = prev.streak + 1;
+  const nextRec: ChallengeEvidenceRecord = {
+    ...existing,
+    evidence: 'independent',
+    hintUsed: false,
+    hintHistoryAvailable: true,
+    firstSubmittedAnswer,
+    shardsClaimed: existing.shardsClaimed + shardsDelta,
+  };
+
+  return {
+    nextState: {
+      ...prev,
+      completedChallenges: nextCompleted,
+      challengeRecords: {
+        ...prev.challengeRecords,
+        [challengeId]: nextRec,
+      },
+      insightShards: prev.insightShards + shardsDelta,
+      streak: nextStreak,
+      bestStreak: Math.max(prev.bestStreak, nextStreak),
+    },
+    outcome: {
+      kind: 'first-award',
+      evidence: 'independent',
+      starsDelta,
+      shardsDelta,
+      record: nextRec,
+    },
+  };
+}
+
+export function applyAdvanceTransferVariant(
+  prev: GameProgressState,
+  challengeId: string,
+  variantCount: number
+): GameProgressState {
+  if (!VALID_CHALLENGE_IDS.has(challengeId) || variantCount <= 0) return prev;
+  const existing =
+    prev.challengeRecords[challengeId] ?? createEmptyEvidenceRecord();
+  return {
+    ...prev,
+    challengeRecords: {
+      ...prev.challengeRecords,
+      [challengeId]: {
+        ...existing,
+        transferVariantIndex: (existing.transferVariantIndex + 1) % variantCount,
+        transferAttemptsOnCurrent: 0,
+      },
+    },
+  };
+}
+
 function loadInitialState(): GameProgressState {
   if (typeof window === 'undefined') return DEFAULT_STATE;
   try {
@@ -166,6 +673,13 @@ function loadInitialState(): GameProgressState {
 
 export function useGameState() {
   const [state, setState] = useState<GameProgressState>(loadInitialState);
+  const stateRef = useRef<GameProgressState>(state);
+  stateRef.current = state;
+
+  const commitState = useCallback((next: GameProgressState) => {
+    stateRef.current = next;
+    setState(next);
+  }, []);
 
   useEffect(() => {
     try {
@@ -175,75 +689,90 @@ export function useGameState() {
     }
   }, [state]);
 
-  /**
-   * Records exploratory lab participation only (one-time +15 shard participation bonus).
-   * Re-opening or re-manipulating the same lab leaves participation and shards unchanged.
-   */
-  const markLabExplored = useCallback((nodeId: string, kind: '3d' | '2d') => {
-    if (!CONCEPT_MAP.has(nodeId)) return;
-    const token = `${nodeId}:${kind}`;
-    setState((prev) => {
-      if (prev.exploredLabs.includes(token)) return prev;
-      return {
+  const markLabExplored = useCallback(
+    (nodeId: string, kind: '3d' | '2d') => {
+      if (!CONCEPT_MAP.has(nodeId)) return;
+      const token = `${nodeId}:${kind}`;
+      const prev = stateRef.current;
+      if (prev.exploredLabs.includes(token)) return;
+      commitState({
         ...prev,
         exploredLabs: [...prev.exploredLabs, token],
         insightShards: prev.insightShards + 15,
-      };
-    });
-  }, []);
-
-  /**
-   * Records an assessed challenge result.
-   * Retrying an already-completed challenge is idempotent: one-time shard and star totals stay unchanged.
-   */
-  const recordChallengeResult = useCallback((challengeId: string, correct: boolean) => {
-    if (!VALID_CHALLENGE_IDS.has(challengeId)) return;
-    if (correct) {
-      soundEngine.playSuccess();
-      setState((prev) => {
-        if (prev.completedChallenges.includes(challengeId)) {
-          return prev;
-        }
-        const nextStreak = prev.streak + 1;
-        const bonus = 50 + Math.min(nextStreak * 10, 50);
-        return {
-          ...prev,
-          completedChallenges: [...prev.completedChallenges, challengeId],
-          insightShards: prev.insightShards + bonus,
-          streak: nextStreak,
-          bestStreak: Math.max(prev.bestStreak, nextStreak),
-        };
       });
-    } else {
-      soundEngine.playGentleNudge();
-      setState((prev) => (prev.streak === 0 ? prev : { ...prev, streak: 0 }));
-    }
-  }, []);
+    },
+    [commitState]
+  );
 
-  const recordBridgeQuestSolved = useCallback((questId: string, reward: number) => {
-    if (!VALID_BRIDGE_QUEST_IDS.has(questId)) return;
-    soundEngine.playSuccess();
-    setState((prev) => {
-      if (prev.completedBridgeQuests.includes(questId)) return prev;
-      return {
+  const markChallengeHintOpened = useCallback(
+    (challengeId: string) => {
+      const prev = stateRef.current;
+      const next = applyHintOpened(prev, challengeId);
+      if (next !== prev) {
+        commitState(next);
+      }
+    },
+    [commitState]
+  );
+
+  const submitChallengeAttempt = useCallback(
+    (input: ChallengeAttemptInput): ChallengeTransactionOutcome => {
+      const prev = stateRef.current;
+      const { nextState, outcome } = applyChallengeTransaction(prev, input);
+      if (nextState !== prev) {
+        commitState(nextState);
+      }
+      if (outcome.kind === 'incorrect') {
+        soundEngine.playGentleNudge();
+      } else {
+        soundEngine.playSuccess();
+      }
+      return outcome;
+    },
+    [commitState]
+  );
+
+  const advanceTransferVariant = useCallback(
+    (challengeId: string, variantCount: number) => {
+      const prev = stateRef.current;
+      const next = applyAdvanceTransferVariant(prev, challengeId, variantCount);
+      if (next !== prev) {
+        commitState(next);
+      }
+    },
+    [commitState]
+  );
+
+  const recordBridgeQuestSolved = useCallback(
+    (questId: string, reward: number) => {
+      if (!VALID_BRIDGE_QUEST_IDS.has(questId)) return;
+      soundEngine.playSuccess();
+      const prev = stateRef.current;
+      if (prev.completedBridgeQuests.includes(questId)) return;
+      commitState({
         ...prev,
         completedBridgeQuests: [...prev.completedBridgeQuests, questId],
         insightShards: prev.insightShards + reward,
         streak: prev.streak + 1,
         bestStreak: Math.max(prev.bestStreak, prev.streak + 1),
-      };
-    });
-  }, []);
+      });
+    },
+    [commitState]
+  );
 
-  const setCognitiveSetting = useCallback((cognitiveSetting: CognitiveModeSetting) => {
-    soundEngine.playClick(1.1);
-    setState((prev) => ({ ...prev, cognitiveSetting }));
-  }, []);
+  const setCognitiveSetting = useCallback(
+    (cognitiveSetting: CognitiveModeSetting) => {
+      soundEngine.playClick(1.1);
+      commitState({ ...stateRef.current, cognitiveSetting });
+    },
+    [commitState]
+  );
 
   const toggleSandboxMode = useCallback(() => {
     soundEngine.playClick(0.95);
-    setState((prev) => ({ ...prev, sandboxUnlockAll: !prev.sandboxUnlockAll }));
-  }, []);
+    const prev = stateRef.current;
+    commitState({ ...prev, sandboxUnlockAll: !prev.sandboxUnlockAll });
+  }, [commitState]);
 
   const getNodeStars = useCallback(
     (_nodeId: string, challengeIds: string[]): number => {
@@ -263,13 +792,15 @@ export function useGameState() {
   );
 
   const resetProgress = useCallback(() => {
-    setState(DEFAULT_STATE);
-  }, []);
+    commitState(DEFAULT_STATE);
+  }, [commitState]);
 
   return {
     state,
     markLabExplored,
-    recordChallengeResult,
+    markChallengeHintOpened,
+    submitChallengeAttempt,
+    advanceTransferVariant,
     recordBridgeQuestSolved,
     setCognitiveSetting,
     toggleSandboxMode,

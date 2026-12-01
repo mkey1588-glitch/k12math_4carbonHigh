@@ -10,6 +10,12 @@ import {
 } from '../data/dependencyGraph';
 import { validateCurriculumGraph } from '../data/validateCurriculum';
 import {
+  ASSISTED_PRACTICE_SHARDS,
+  DEFAULT_STATE,
+  FULL_ASSESSMENT_SHARDS,
+  applyAdvanceTransferVariant,
+  applyChallengeTransaction,
+  applyHintOpened,
   computeAssessedStars,
   migrateSaveState,
 } from '../state/useGameState';
@@ -20,7 +26,7 @@ import {
 } from '../components/Interactive2DAnimationStudio';
 
 describe('PRISMIA Curriculum Graph Validator & Campaign Prerequisites', () => {
-  it('validates the production K-12 curriculum graph with zero errors and full Campaign reachability', () => {
+  it('validates the production K-12 curriculum graph and transfer variants with zero errors', () => {
     const res = validateCurriculumGraph();
     expect(res.errors).toEqual([]);
     expect(res.valid).toBe(true);
@@ -101,7 +107,6 @@ describe('PRISMIA Curriculum Graph Validator & Campaign Prerequisites', () => {
       'g12-limits-derivatives',
     ]);
 
-    // Fresh Campaign profile
     const emptyAssessed = new Set<string>();
     expect(isNodeUnlocked('k-counting-subitizing', emptyAssessed, false)).toBe(true);
     expect(isNodeUnlocked('g12-integrals-ftc', emptyAssessed, false)).toBe(false);
@@ -109,18 +114,15 @@ describe('PRISMIA Curriculum Graph Validator & Campaign Prerequisites', () => {
       getUnmetPrerequisites('g12-integrals-ftc', emptyAssessed).map((n) => n.id)
     ).toEqual(['g10-circles-proofs-3d', 'g12-limits-derivatives']);
 
-    // Completing only the Grade 3 generalization bridge leaves the capstone locked
     const bridgeOnly = new Set<string>(['g3-multiplication-area']);
     expect(isNodeUnlocked('g12-integrals-ftc', bridgeOnly, false)).toBe(false);
 
-    // Completing only one of the two strict prerequisites leaves the capstone locked
     const partial = new Set<string>(['g10-circles-proofs-3d']);
     expect(isNodeUnlocked('g12-integrals-ftc', partial, false)).toBe(false);
     expect(
       getUnmetPrerequisites('g12-integrals-ftc', partial).map((n) => n.id)
     ).toEqual(['g12-limits-derivatives']);
 
-    // Demonstrating EVERY declared prerequisite unlocks the capstone
     const allDeclared = new Set<string>([
       'g10-circles-proofs-3d',
       'g12-limits-derivatives',
@@ -130,72 +132,193 @@ describe('PRISMIA Curriculum Graph Validator & Campaign Prerequisites', () => {
   });
 });
 
-describe('Exploration Participation vs Assessed Mastery & Save Migration', () => {
-  it('grants zero stars for lab exploration alone and computes stars strictly from assessed challenges', () => {
-    const fractionChallenges =
-      CONCEPT_MAP.get('g3-unit-fractions')!.challenges.map((c) => c.id);
-    expect(fractionChallenges).toEqual(['g3f-ch-1', 'g3f-ch-3', 'g3f-ch-2']);
+describe('Scoring Transactions, Hinted Practice, Fresh Unaided Transfer & Legacy Saves', () => {
+  const fractionNode = CONCEPT_MAP.get('g3-unit-fractions')!;
+  const fractionIds = fractionNode.challenges.map((c) => c.id);
 
-    expect(computeAssessedStars(fractionChallenges, [])).toBe(0);
-    expect(computeAssessedStars(fractionChallenges, ['g3f-ch-1'])).toBe(1);
+  it('awards newly earned stars & shards on initial unaided solve, reports previously-awarded on replay, and preserves stars on wrong replay', () => {
+    const first = applyChallengeTransaction(DEFAULT_STATE, {
+      nodeId: fractionNode.id,
+      nodeChallengeIds: fractionIds,
+      challengeId: 'g3f-ch-1',
+      correct: true,
+      submittedAnswer: '8 / 12',
+    });
+
+    expect(first.outcome.kind).toBe('first-award');
+    expect(first.outcome.evidence).toBe('independent');
+    expect(first.outcome.starsDelta).toBe(1);
+    expect(first.outcome.shardsDelta).toBe(FULL_ASSESSMENT_SHARDS);
+    expect(first.nextState.completedChallenges).toEqual(['g3f-ch-1']);
+    expect(first.outcome.record.firstSubmittedAnswer).toBe('8 / 12');
+
+    // Exact same valid answer on replay -> previously-awarded with 0 stars / 0 shards
+    const replay = applyChallengeTransaction(first.nextState, {
+      nodeId: fractionNode.id,
+      nodeChallengeIds: fractionIds,
+      challengeId: 'g3f-ch-1',
+      correct: true,
+      submittedAnswer: '8 / 12',
+    });
+    expect(replay.outcome.kind).toBe('previously-awarded');
+    expect(replay.outcome.starsDelta).toBe(0);
+    expect(replay.outcome.shardsDelta).toBe(0);
+    expect(replay.nextState.insightShards).toBe(first.nextState.insightShards);
+
+    // Subsequent wrong attempt returns incorrect diagnostic while preserving mastery star
+    const wrongAfter = applyChallengeTransaction(replay.nextState, {
+      nodeId: fractionNode.id,
+      nodeChallengeIds: fractionIds,
+      challengeId: 'g3f-ch-1',
+      correct: false,
+      submittedAnswer: '4 / 12',
+    });
+    expect(wrongAfter.outcome.kind).toBe('incorrect');
     expect(
-      computeAssessedStars(fractionChallenges, ['g3f-ch-1', 'g3f-ch-3'])
-    ).toBe(2);
-    expect(
-      computeAssessedStars(fractionChallenges, [
-        'g3f-ch-1',
-        'g3f-ch-3',
-        'g3f-ch-2',
-      ])
-    ).toBe(3);
+      computeAssessedStars(fractionIds, wrongAfter.nextState.completedChallenges)
+    ).toBe(1);
   });
 
-  it('migrates legacy v1 saves while preserving participation, keeping genuine solved challenges, and dropping unverified mastery', () => {
-    const legacyV1Save = {
-      completedChallenges: ['g3f-ch-1', 'nonexistent-challenge-id', 'g3f-ch-1'],
-      exploredLabs: [
-        'k-counting-subitizing:2d',
-        'g12-integrals-ftc:3d',
-        'invalid-node:2d',
+  it('records hinted assisted correction with practice shards only (0 stars) and awards independent mastery on first unaided fresh transfer without duplicating shards', () => {
+    // 1. Open Builder hint on Trial 2 (g3f-ch-3)
+    const hintedState = applyHintOpened(DEFAULT_STATE, 'g3f-ch-3');
+    expect(hintedState.challengeRecords['g3f-ch-3'].hintUsed).toBe(true);
+
+    // 2. Submit 12/16 after reading hint -> assisted-practice, 0 stars, +20 practice shards
+    const assisted = applyChallengeTransaction(hintedState, {
+      nodeId: fractionNode.id,
+      nodeChallengeIds: fractionIds,
+      challengeId: 'g3f-ch-3',
+      correct: true,
+      submittedAnswer: '12 / 16',
+    });
+    expect(assisted.outcome.kind).toBe('assisted-practice');
+    expect(assisted.outcome.evidence).toBe('assisted');
+    expect(assisted.outcome.starsDelta).toBe(0);
+    expect(assisted.outcome.shardsDelta).toBe(ASSISTED_PRACTICE_SHARDS);
+    expect(assisted.outcome.record.firstSubmittedAnswer).toBe('12 / 16');
+    expect(assisted.outcome.record.assistedCompleted).toBe(true);
+    expect(assisted.nextState.completedChallenges).toEqual([]);
+    expect(
+      computeAssessedStars(fractionIds, assisted.nextState.completedChallenges)
+    ).toBe(0);
+
+    // 3. Replaying hinted 12/16 adds 0 shards and 0 stars
+    const assistedReplay = applyChallengeTransaction(assisted.nextState, {
+      nodeId: fractionNode.id,
+      nodeChallengeIds: fractionIds,
+      challengeId: 'g3f-ch-3',
+      correct: true,
+      submittedAnswer: '12 / 16',
+    });
+    expect(assistedReplay.outcome.kind).toBe('previously-awarded');
+    expect(assistedReplay.outcome.shardsDelta).toBe(0);
+
+    // 4. Miss 1st try on Transfer Variant 0 -> solving Variant 0 on 2nd try is NOT eligible for independent evidence
+    const missedTransfer = applyChallengeTransaction(assistedReplay.nextState, {
+      nodeId: fractionNode.id,
+      nodeChallengeIds: fractionIds,
+      challengeId: 'g3f-ch-3',
+      correct: false,
+      submittedAnswer: '3 / 15',
+      isFreshTransfer: true,
+      transferVariantTitle: 'Stained-Glass Rose Window',
+    });
+    expect(missedTransfer.outcome.kind).toBe('incorrect');
+
+    const secondTrySameVariant = applyChallengeTransaction(
+      missedTransfer.nextState,
+      {
+        nodeId: fractionNode.id,
+        nodeChallengeIds: fractionIds,
+        challengeId: 'g3f-ch-3',
+        correct: true,
+        submittedAnswer: '6 / 15',
+        isFreshTransfer: true,
+        transferVariantTitle: 'Stained-Glass Rose Window',
+      }
+    );
+    expect(secondTrySameVariant.outcome.kind).toBe('assisted-practice');
+    expect(secondTrySameVariant.outcome.requiresFreshVariantForIndependent).toBe(
+      true
+    );
+    expect(secondTrySameVariant.nextState.completedChallenges).toEqual([]);
+
+    // 5. Advance to Fresh Variant 1 -> first unaided correct response earns independent-transfer & remaining 40 shards!
+    const nextVariantState = applyAdvanceTransferVariant(
+      secondTrySameVariant.nextState,
+      'g3f-ch-3',
+      3
+    );
+    const freshSuccess = applyChallengeTransaction(nextVariantState, {
+      nodeId: fractionNode.id,
+      nodeChallengeIds: fractionIds,
+      challengeId: 'g3f-ch-3',
+      correct: true,
+      submittedAnswer: '10 / 14',
+      isFreshTransfer: true,
+      transferVariantTitle: 'Solar Capacitor Rack',
+    });
+    expect(freshSuccess.outcome.kind).toBe('first-award');
+    expect(freshSuccess.outcome.evidence).toBe('independent-transfer');
+    expect(freshSuccess.outcome.starsDelta).toBe(1);
+    expect(freshSuccess.outcome.shardsDelta).toBe(
+      FULL_ASSESSMENT_SHARDS - ASSISTED_PRACTICE_SHARDS
+    );
+    expect(freshSuccess.nextState.insightShards).toBe(
+      DEFAULT_STATE.insightShards + FULL_ASSESSMENT_SHARDS
+    );
+    expect(freshSuccess.nextState.completedChallenges).toEqual(['g3f-ch-3']);
+  });
+
+  it('preserves acknowledged legacy v1/v2 accomplishments & Campaign access while labeling missing hint history', () => {
+    const olderV2Save = {
+      schemaVersion: 2,
+      completedChallenges: [
+        'g3f-ch-1',
+        'g10s-ch-1',
+        'g12d-ch-1',
+        'nonexistent-id',
       ],
-      completedBridgeQuests: ['bq-area-thread', 'fake-quest'],
-      starsByNode: {
-        'k-counting-subitizing': 3,
-        'g12-integrals-ftc': 3,
-      },
-      insightShards: 265,
-      streak: 2,
-      bestStreak: 4,
+      exploredLabs: ['k-counting-subitizing:2d'],
+      completedBridgeQuests: ['bq-area-thread'],
+      insightShards: 310,
+      streak: 3,
+      bestStreak: 3,
       sandboxUnlockAll: false,
       cognitiveSetting: 'architect',
     };
 
-    const migrated = migrateSaveState(legacyV1Save);
-    expect(migrated.schemaVersion).toBe(2);
-    expect(migrated.exploredLabs).toEqual([
-      'k-counting-subitizing:2d',
-      'g12-integrals-ftc:3d',
+    const migrated = migrateSaveState(olderV2Save);
+    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.completedChallenges).toEqual([
+      'g3f-ch-1',
+      'g10s-ch-1',
+      'g12d-ch-1',
     ]);
-    expect(migrated.completedChallenges).toEqual(['g3f-ch-1']);
-    expect(migrated.completedBridgeQuests).toEqual(['bq-area-thread']);
-    expect(migrated.insightShards).toBe(265);
-    expect(migrated.sandboxUnlockAll).toBe(false);
+    expect(migrated.challengeRecords['g3f-ch-1'].evidence).toBe(
+      'legacy-unverified-hint'
+    );
+    expect(migrated.challengeRecords['g3f-ch-1'].hintHistoryAvailable).toBe(
+      false
+    );
+    expect(migrated.exploredLabs).toEqual(['k-counting-subitizing:2d']);
 
-    // Untouched-by-assessment nodes must yield 0 stars despite v1 lab exploration
-    const kChallenges =
-      CONCEPT_MAP.get('k-counting-subitizing')!.challenges.map((c) => c.id);
-    const integralChallenges =
-      CONCEPT_MAP.get('g12-integrals-ftc')!.challenges.map((c) => c.id);
-    const fractionChallenges =
-      CONCEPT_MAP.get('g3-unit-fractions')!.challenges.map((c) => c.id);
+    // Preserved legacy accomplishments keep the Grade 12 integral capstone unlocked in Campaign mode
+    const assessedNodes = new Set(['g3-unit-fractions', 'g10-circles-proofs-3d', 'g12-limits-derivatives']);
+    expect(isNodeUnlocked('g12-integrals-ftc', assessedNodes, false)).toBe(true);
 
-    expect(computeAssessedStars(kChallenges, migrated.completedChallenges)).toBe(0);
-    expect(
-      computeAssessedStars(integralChallenges, migrated.completedChallenges)
-    ).toBe(0);
-    expect(
-      computeAssessedStars(fractionChallenges, migrated.completedChallenges)
-    ).toBe(1);
+    // Replaying a legacy accomplishment does not duplicate stars or shards
+    const replayLegacy = applyChallengeTransaction(migrated, {
+      nodeId: fractionNode.id,
+      nodeChallengeIds: fractionIds,
+      challengeId: 'g3f-ch-1',
+      correct: true,
+      submittedAnswer: '8 / 12',
+    });
+    expect(replayLegacy.outcome.kind).toBe('previously-awarded');
+    expect(replayLegacy.outcome.starsDelta).toBe(0);
+    expect(replayLegacy.outcome.shardsDelta).toBe(0);
   });
 });
 

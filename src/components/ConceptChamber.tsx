@@ -7,7 +7,12 @@ import {
   getDirectUnlocks,
   isNodeUnlocked,
 } from '../data/dependencyGraph';
-import { CognitiveModeSetting } from '../state/useGameState';
+import {
+  ChallengeAttemptInput,
+  ChallengeEvidenceRecord,
+  ChallengeTransactionOutcome,
+  CognitiveModeSetting,
+} from '../state/useGameState';
 import { MathFormula } from './MathFormula';
 import { Interactive3DModelStudio } from './Interactive3DModelStudio';
 import { Interactive2DAnimationStudio } from './Interactive2DAnimationStudio';
@@ -35,11 +40,14 @@ interface ConceptChamberProps {
   stars: number;
   participationCount: number;
   completedChallenges: string[];
+  challengeRecords: Record<string, ChallengeEvidenceRecord>;
   assessedNodeIds: ReadonlySet<string>;
   sandboxUnlockAll: boolean;
   streak: number;
   onMarkLabExplored: (nodeId: string, kind: '3d' | '2d') => void;
-  onChallengeResult: (challengeId: string, correct: boolean) => void;
+  onHintOpened: (challengeId: string) => void;
+  onSubmitAttempt: (input: ChallengeAttemptInput) => ChallengeTransactionOutcome;
+  onAdvanceTransferVariant: (challengeId: string, variantCount: number) => void;
   onJumpToNode: (nodeId: string, triggerEl?: HTMLElement | null) => void;
   onClose: () => void;
 }
@@ -53,11 +61,14 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
   stars,
   participationCount,
   completedChallenges,
+  challengeRecords,
   assessedNodeIds,
   sandboxUnlockAll,
   streak,
   onMarkLabExplored,
-  onChallengeResult,
+  onHintOpened,
+  onSubmitAttempt,
+  onAdvanceTransferVariant,
   onJumpToNode,
   onClose,
 }) => {
@@ -490,8 +501,11 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
               node={node}
               effectiveStage={effectiveStage}
               completedChallenges={completedChallenges}
+              challengeRecords={challengeRecords}
               streak={streak}
-              onResult={onChallengeResult}
+              onHintOpened={onHintOpened}
+              onSubmitAttempt={onSubmitAttempt}
+              onAdvanceTransferVariant={onAdvanceTransferVariant}
             />
           ) : null}
         </div>

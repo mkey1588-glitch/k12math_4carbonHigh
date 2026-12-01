@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_CONCEPTS,
   CONCEPT_MAP,
@@ -40,7 +40,9 @@ export const App: React.FC = () => {
   const {
     state,
     markLabExplored,
-    recordChallengeResult,
+    markChallengeHintOpened,
+    submitChallengeAttempt,
+    advanceTransferVariant,
     recordBridgeQuestSolved,
     setCognitiveSetting,
     toggleSandboxMode,
@@ -60,6 +62,19 @@ export const App: React.FC = () => {
   const [ambientOn, setAmbientOn] = useState<boolean>(false);
 
   const originTriggerRef = useRef<HTMLElement | null>(null);
+  const wasModalOpenRef = useRef<boolean>(false);
+
+  // Deterministically restore focus after modal unmount commits to the DOM
+  useEffect(() => {
+    const isModalOpen = Boolean(chamberNodeId || gateNodeId);
+    if (wasModalOpenRef.current && !isModalOpen) {
+      const origin = originTriggerRef.current;
+      if (origin && document.contains(origin)) {
+        origin.focus();
+      }
+    }
+    wasModalOpenRef.current = isModalOpen;
+  }, [chamberNodeId, gateNodeId]);
 
   /**
    * Assessed mastery set: a concept counts as demonstrated ONLY when >= 1 assessed
@@ -101,19 +116,13 @@ export const App: React.FC = () => {
   const chamberNode = chamberNodeId ? CONCEPT_MAP.get(chamberNodeId) ?? null : null;
   const gateNode = gateNodeId ? CONCEPT_MAP.get(gateNodeId) ?? null : null;
 
-  const restoreOriginFocus = useCallback(() => {
-    const origin = originTriggerRef.current;
-    if (origin && document.contains(origin)) {
-      requestAnimationFrame(() => {
-        origin.focus();
-      });
-    }
+  const handleCloseChamber = useCallback(() => {
+    setChamberNodeId(null);
   }, []);
 
-  /**
-   * Unified entry handler used by 3D Atlas, Topic Directory, Dependency Matrix,
-   * Bridge Quests, and intra-chamber topic links.
-   */
+  const handleCloseGate = useCallback(() => {
+    setGateNodeId(null);
+  }, []);
   const handleEnterChamber = useCallback(
     (nodeId: string, triggerEl?: HTMLElement | null) => {
       if (!CONCEPT_MAP.has(nodeId)) return;
@@ -148,16 +157,6 @@ export const App: React.FC = () => {
     },
     [assessedNodeIds, chamberNodeId, gateNodeId, state.sandboxUnlockAll]
   );
-
-  const handleCloseChamber = useCallback(() => {
-    setChamberNodeId(null);
-    restoreOriginFocus();
-  }, [restoreOriginFocus]);
-
-  const handleCloseGate = useCallback(() => {
-    setGateNodeId(null);
-    restoreOriginFocus();
-  }, [restoreOriginFocus]);
 
   return (
     <div className="relative w-screen h-screen overflow-hidden flex flex-col bg-[#050816]">
@@ -553,11 +552,14 @@ export const App: React.FC = () => {
           )}
           participationCount={getNodeParticipationCount(chamberNode.id)}
           completedChallenges={state.completedChallenges}
+          challengeRecords={state.challengeRecords}
           assessedNodeIds={assessedNodeIds}
           sandboxUnlockAll={state.sandboxUnlockAll}
           streak={state.streak}
           onMarkLabExplored={markLabExplored}
-          onChallengeResult={recordChallengeResult}
+          onHintOpened={markChallengeHintOpened}
+          onSubmitAttempt={submitChallengeAttempt}
+          onAdvanceTransferVariant={advanceTransferVariant}
           onJumpToNode={(nextId, triggerEl) => {
             handleEnterChamber(nextId, triggerEl);
           }}

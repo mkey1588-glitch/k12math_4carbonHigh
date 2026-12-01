@@ -207,6 +207,38 @@ export function validateCurriculumGraph(
           if (initialMatchesPrimary && initialMatchesSecondary) {
             errors.push(`Slider challenge "${ch.id}" starts already solved at initial value.`);
           }
+          if (ch.freshTransferVariants) {
+            for (const tx of ch.freshTransferVariants) {
+              if (challengeIds.has(tx.id)) {
+                errors.push(`Duplicate transfer variant ID "${tx.id}".`);
+              }
+              challengeIds.add(tx.id);
+              if (
+                tx.sliderConfig.target < tx.sliderConfig.min ||
+                tx.sliderConfig.target > tx.sliderConfig.max
+              ) {
+                errors.push(
+                  `Transfer variant "${tx.id}" target ${tx.sliderConfig.target} outside [${tx.sliderConfig.min}, ${tx.sliderConfig.max}].`
+                );
+              }
+              if (
+                Math.abs(tx.sliderConfig.initial - tx.sliderConfig.target) <=
+                tx.sliderConfig.tolerance
+              ) {
+                errors.push(
+                  `Transfer variant "${tx.id}" starts already solved at initial value.`
+                );
+              }
+              if (
+                tx.sliderConfig.target === cfg.target &&
+                tx.sliderConfig.max === cfg.max
+              ) {
+                errors.push(
+                  `Transfer variant "${tx.id}" must use different numbers from parent challenge "${ch.id}".`
+                );
+              }
+            }
+          }
         }
       } else if (ch.mode === 'multi-choice-diagnostic') {
         const opts = ch.options ?? [];

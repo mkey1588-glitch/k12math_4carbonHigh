@@ -8,10 +8,11 @@ A 3D/2D multi-dimensional mathematics exploration game covering the complete **K
 ## Core Highlights
 
 - **4 Developmental Realms & 24 K–12 Concept Sanctuaries** spanning Grades K–12 across 6 strands (*Number & Quantity*, *Operations & Algebra*, *Fractions & Ratios*, *Geometry & Spatial*, *Measurement, Data & Probability*, and *Functions, Waves & Calculus*).
-- **Distinct Exploration Participation vs. Assessed Mastery**:
+- **Distinct Exploration Participation, Assisted Practice & Independent Mastery (`schemaVersion: 3`)**:
   - Exploring 3D/2D laboratories records **participation** (`Labs Participated: X/2`) and awards a one-time shard participation bonus without granting Mastery Stars or unlocking Campaign gates.
-  - **Mastery Stars (0–3 per topic)** and **Campaign (`Strict Tree`) unlocks** are earned exclusively by solving assessed challenges in the Challenge Arena.
-  - Legacy v1 saves are automatically migrated (`schemaVersion: 2`), preserving lab participation and genuine solved challenges while deriving mastery strictly from retained assessment evidence.
+  - **Transaction-Driven Scoring Outcomes**: Every challenge submission returns a synchronous transaction outcome (`first-award`, `assisted-practice`, `previously-awarded`, or `incorrect`) so first solves report exact newly earned rewards, repeated valid answers state they were recorded earlier (`+0` stars / `+0` one-time shards), and wrong attempts always explain the exact misconception without revoking earned mastery.
+  - **Hint Tracking & Fresh Equivalent-Fraction Transfer**: In *Unit Fractions & Equivalence* (`g3-unit-fractions`), opening the full-solution Builder hint (`2/3 = 8/12` or `3/4 = 12/16`) records `hintUsed` and marks subsequent guided completion as **Assisted Practice** (`+20` Practice Shards once, `0` Assessed Stars). Learners can then launch a **Fresh Equivalent-Fraction Calibration** with different numbers and real-world contexts; a correct **first unaided** response earns **Fresh Independent Evidence** (`independent-transfer`), granting the Assessed Star and the remaining `40` shards (`60` total per challenge, never duplicated).
+  - **Legacy Save Preservation**: Older `v1`/`v2` saves are automatically migrated to `schemaVersion: 3`, preserving acknowledged mastery stars, Campaign prerequisite access, and 2D/3D participation while labeling older completed records whose hint history was not recorded (`Legacy Accomplishment (Hint history unavailable · Mastery preserved)`).
 - **Strict Curriculum Prerequisite Graph & Grade 12 Integral Capstone**:
   - Every non-root topic (`Grades 1–12`) declares explicit `prerequisite` edges enforced identically across the **3D Celestial Atlas**, **Topic Directory**, **Dependency Matrix**, **Bridge Quests**, and intra-chamber topic links.
   - **Grade 12 Integral Capstone (`g12-integrals-ftc` — *Integrals, FTC & Solids of Revolution*)** requires assessed mastery of both:
@@ -34,10 +35,13 @@ pnpm run check:curriculum
 # 3. Unit & graph validator regression tests (Vitest)
 pnpm run test:unit
 
-# 4. Targeted headless browser E2E tests (Playwright — auto-starts/reuses Vite on :5173)
+# 4. Production browser E2E tests (Playwright — builds dist/ and serves vite preview on 127.0.0.1:4173)
 pnpm exec playwright install chromium # first-time setup if Chromium is not cached
 pnpm run test:e2e
 
-# 5. Production TypeScript + Vite build
+# 5. Live production browser verification against Vercel (or custom preview URL)
+PLAYWRIGHT_BASE_URL=https://k12math-4carbonhigh.vercel.app pnpm exec playwright test
+
+# 6. Production TypeScript + Vite build
 pnpm run build
 ```

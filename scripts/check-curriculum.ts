@@ -39,6 +39,14 @@ if (fractionSliderTrials.length < 2) {
   );
   process.exit(1);
 }
+for (const trial of fractionSliderTrials) {
+  if (!trial.freshTransferVariants || trial.freshTransferVariants.length === 0) {
+    console.error(
+      `❌ Fraction calibration "${trial.id}" is missing fresh equivalent-fraction transfer variants.`
+    );
+    process.exit(1);
+  }
+}
 
 const riemann40 = computeMidpointRiemann3x2On0To2(40);
 if (riemann40.approximationFormatted !== '7.9988' || riemann40.exactValue !== 8) {
