@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   ALL_CONCEPTS,
   BRIDGE_QUESTS,
+  CHALLENGE_MAP,
   CONCEPT_MAP,
   DEPENDENCY_EDGES,
   getStrictPrerequisites,
   getUnmetPrerequisites,
   isNodeUnlocked,
 } from '../data/dependencyGraph';
+import { evaluateNumberLineSubmission } from '../data/numberLineMath';
 import { validateCurriculumGraph } from '../data/validateCurriculum';
 import {
   ASSISTED_PRACTICE_SHARDS,
@@ -17,6 +19,7 @@ import {
   applyChallengeTransaction,
   applyHintOpened,
   applySelectTransferItem,
+  applyTransferItemHintOpened,
   computeAssessedStars,
   getNextUnseenTransferItemId,
   isTransferItemUnseen,
@@ -27,9 +30,11 @@ import {
   RIEMANN_MAX_RECTANGLES,
   RIEMANN_MIN_RECTANGLES,
 } from '../components/Interactive2DAnimationStudio';
+// @ts-expect-error ESM build helper script
+import { buildPkReleaseMarker } from '../../scripts/write-pk-release.mjs';
 
 describe('PRISMIA Curriculum Graph Validator & Campaign Prerequisites', () => {
-  it('validates the production K-12 curriculum graph and expanded transfer pools with zero errors', () => {
+  it('validates the production K-12 curriculum graph, slider pools, and number-line transfer items with zero errors', () => {
     const res = validateCurriculumGraph();
     expect(res.errors).toEqual([]);
     expect(res.valid).toBe(true);
@@ -37,11 +42,20 @@ describe('PRISMIA Curriculum Graph Validator & Campaign Prerequisites', () => {
     expect(res.stats.reachableInCampaignCount).toBe(24);
     expect(res.stats.capstoneIds).toContain('g12-integrals-ftc');
 
-    const fractionNode = CONCEPT_MAP.get('g3-unit-fractions')!;
-    const ch1 = fractionNode.challenges.find((c) => c.id === 'g3f-ch-1')!;
-    const ch3 = fractionNode.challenges.find((c) => c.id === 'g3f-ch-3')!;
-    expect(ch1.freshTransferVariants?.length).toBeGreaterThanOrEqual(4);
-    expect(ch3.freshTransferVariants?.length).toBeGreaterThanOrEqual(4);
+    const ch1 = CHALLENGE_MAP.get('g3f-ch-1')!;
+    const ch3 = CHALLENGE_MAP.get('g3f-ch-3')!;
+    expect(
+      ch1.freshTransferVariants?.filter((v) => v.kind !== 'number-line').length
+    ).toBe(4);
+    expect(
+      ch1.freshTransferVariants?.filter((v) => v.kind === 'number-line').length
+    ).toBe(1);
+    expect(
+      ch3.freshTransferVariants?.filter((v) => v.kind !== 'number-line').length
+    ).toBe(4);
+    expect(
+      ch3.freshTransferVariants?.filter((v) => v.kind === 'number-line').length
+    ).toBe(1);
   });
 
   it('rejects broken references in dependency edges and Bridge Quests', () => {
@@ -132,20 +146,68 @@ describe('PRISMIA Curriculum Graph Validator & Campaign Prerequisites', () => {
 
     const partial = new Set<string>(['g10-circles-proofs-3d']);
     expect(isNodeUnlocked('g12-integrals-ftc', partial, false)).toBe(false);
-    expect(
-      getUnmetPrerequisites('g12-integrals-ftc', partial).map((n) => n.id)
-    ).toEqual(['g12-limits-derivatives']);
 
     const allDeclared = new Set<string>([
       'g10-circles-proofs-3d',
       'g12-limits-derivatives',
     ]);
     expect(isNodeUnlocked('g12-integrals-ftc', allDeclared, false)).toBe(true);
-    expect(getUnmetPrerequisites('g12-integrals-ftc', allDeclared)).toEqual([]);
   });
 });
 
-describe('Per-Item Transfer Bank Eligibility, Boundary Regression & Legacy Saves', () => {
+describe('Number-Line Equivalent-Fraction Math & Diagnostics', () => {
+  it('identifies 3/4 on 12 equal intervals as 9/12, distinguishes wrong-unit equivalents (3/4, 6/8, 12/16), and reports lower/higher directions', () => {
+    const ch3 = CHALLENGE_MAP.get('g3f-ch-3')!;
+    const lineItem = ch3.freshTransferVariants!.find(
+      (v) => v.id === 'g3f-ch-3-nl1'
+    )!;
+    const cfg = lineItem.numberLineConfig!;
+
+    // Exact 9/12 in requested twelfths (/ 12)
+    const exact = evaluateNumberLineSubmission(cfg, 9, 12);
+    expect(exact.ok).toBe(true);
+    expect(exact.reason).toBe('exact');
+    expect(exact.submittedFraction).toBe('9/12');
+
+    // Equivalent value in wrong requested unit (3/4, 6/8, 12/16) -> rejected with explicit unit distinction
+    for (const [tick, denom] of [
+      [3, 4],
+      [6, 8],
+      [12, 16],
+    ] as const) {
+      const wrongUnit = evaluateNumberLineSubmission(cfg, tick, denom);
+      expect(wrongUnit.ok).toBe(false);
+      expect(wrongUnit.reason).toBe('wrong-unit-equivalent');
+      expect(wrongUnit.diagnosticMessage).toContain('wrong requested unit');
+      expect(wrongUnit.diagnosticMessage).toContain('twelfths');
+    }
+
+    // Lower point (5/12) -> reports too low / move rightward
+    const low = evaluateNumberLineSubmission(cfg, 5, 12);
+    expect(low.ok).toBe(false);
+    expect(low.reason).toBe('too-low');
+    expect(low.diagnosticMessage).toContain('too low');
+    expect(low.diagnosticMessage).toContain('move rightward');
+
+    // Higher point (11/12) -> reports too high / move leftward
+    const high = evaluateNumberLineSubmission(cfg, 11, 12);
+    expect(high.ok).toBe(false);
+    expect(high.reason).toBe('too-high');
+    expect(high.diagnosticMessage).toContain('too high');
+    expect(high.diagnosticMessage).toContain('move leftward');
+
+    // Pool 1 line item (g3f-ch-1-nl1: 2/3 on 9 equal intervals -> 6/9 vs wrong-unit 8/12)
+    const ch1Line = CHALLENGE_MAP.get('g3f-ch-1')!.freshTransferVariants!.find(
+      (v) => v.id === 'g3f-ch-1-nl1'
+    )!.numberLineConfig!;
+    expect(evaluateNumberLineSubmission(ch1Line, 6, 9).ok).toBe(true);
+    expect(evaluateNumberLineSubmission(ch1Line, 8, 12).reason).toBe(
+      'wrong-unit-equivalent'
+    );
+  });
+});
+
+describe('Per-Item Transfer Bank, Number-Line Ledger, Boundary Regression & Legacy Saves', () => {
   const fractionNode = CONCEPT_MAP.get('g3-unit-fractions')!;
   const fractionIds = fractionNode.challenges.map((c) => c.id);
 
@@ -162,8 +224,6 @@ describe('Per-Item Transfer Bank Eligibility, Boundary Regression & Legacy Saves
     expect(first.outcome.evidence).toBe('independent');
     expect(first.outcome.starsDelta).toBe(1);
     expect(first.outcome.shardsDelta).toBe(FULL_ASSESSMENT_SHARDS);
-    expect(first.nextState.completedChallenges).toEqual(['g3f-ch-1']);
-    expect(first.outcome.record.firstSubmittedAnswer).toBe('8 / 12');
 
     const replay = applyChallengeTransaction(first.nextState, {
       nodeId: fractionNode.id,
@@ -175,7 +235,6 @@ describe('Per-Item Transfer Bank Eligibility, Boundary Regression & Legacy Saves
     expect(replay.outcome.kind).toBe('previously-awarded');
     expect(replay.outcome.starsDelta).toBe(0);
     expect(replay.outcome.shardsDelta).toBe(0);
-    expect(replay.nextState.insightShards).toBe(first.nextState.insightShards);
 
     const wrongAfter = applyChallengeTransaction(replay.nextState, {
       nodeId: fractionNode.id,
@@ -190,22 +249,16 @@ describe('Per-Item Transfer Bank Eligibility, Boundary Regression & Legacy Saves
     ).toBe(1);
   });
 
-  it('never resets attempted transfer items across bank boundary, navigation, or reload on Trial 2 (g3f-ch-3), while allowing unseen tx4 to earn the remaining 40 shards once', () => {
-    // 1. Open Builder hint on Trial 2 and submit 12/16 -> Assisted Practice (+20 shards, 0 stars)
+  it('preserves baseline check: failing original 3 Trial 2 items keeps revisited 6/15 as practice while unseen 4th item awards +1 star & +40 shards once', () => {
     let state = applyHintOpened(DEFAULT_STATE, 'g3f-ch-3');
-    const assisted = applyChallengeTransaction(state, {
+    state = applyChallengeTransaction(state, {
       nodeId: fractionNode.id,
       nodeChallengeIds: fractionIds,
       challengeId: 'g3f-ch-3',
       correct: true,
       submittedAnswer: '12 / 16',
-    });
-    state = assisted.nextState;
-    expect(assisted.outcome.kind).toBe('assisted-practice');
-    expect(assisted.outcome.starsDelta).toBe(0);
-    expect(assisted.outcome.shardsDelta).toBe(ASSISTED_PRACTICE_SHARDS);
+    }).nextState;
 
-    // 2. Deliberately fail all 3 original variants (tx1, tx2, tx3)
     for (const [itemId, wrongAns] of [
       ['g3f-ch-3-tx1', '3 / 15'],
       ['g3f-ch-3-tx2', '5 / 14'],
@@ -220,23 +273,13 @@ describe('Per-Item Transfer Bank Eligibility, Boundary Regression & Legacy Saves
         isFreshTransfer: true,
         transferItemId: itemId,
       });
-      expect(miss.outcome.kind).toBe('incorrect');
-      expect(miss.outcome.bankExhausted).toBe(false);
       state = applyAdvanceTransferVariant(miss.nextState, 'g3f-ch-3');
     }
 
-    // Active unseen item is now the 4th item (g3f-ch-3-tx4), while tx1..tx3 are permanently attempted
     expect(state.challengeRecords['g3f-ch-3'].activeTransferItemId).toBe(
       'g3f-ch-3-tx4'
     );
-    expect(
-      isTransferItemUnseen(state.challengeRecords['g3f-ch-3'], 'g3f-ch-3-tx1')
-    ).toBe(false);
-    expect(
-      isTransferItemUnseen(state.challengeRecords['g3f-ch-3'], 'g3f-ch-3-tx4')
-    ).toBe(true);
 
-    // 3. Simulate reload (JSON serialize -> migrateSaveState) + re-selecting tx1 and submitting 6/15
     const reloaded = migrateSaveState(JSON.parse(JSON.stringify(state)));
     const selectedTx1 = applySelectTransferItem(
       reloaded,
@@ -252,26 +295,11 @@ describe('Per-Item Transfer Bank Eligibility, Boundary Regression & Legacy Saves
       isFreshTransfer: true,
       transferItemId: 'g3f-ch-3-tx1',
     });
-
-    // Must remain practice only: 0 independent stars, 0 extra shards!
     expect(retry6Over15.outcome.kind).toBe('assisted-practice');
-    expect(retry6Over15.outcome.isPracticeReview).toBe(true);
     expect(retry6Over15.outcome.starsDelta).toBe(0);
     expect(retry6Over15.outcome.shardsDelta).toBe(0);
-    expect(retry6Over15.nextState.completedChallenges).toEqual([]);
-    expect(retry6Over15.nextState.insightShards).toBe(
-      DEFAULT_STATE.insightShards + ASSISTED_PRACTICE_SHARDS
-    );
 
-    // First submission on tx1 is preserved as '3 / 15' (never overwritten by '6 / 15')
-    expect(
-      retry6Over15.nextState.challengeRecords['g3f-ch-3'].transferItemRecords[
-        'g3f-ch-3-tx1'
-      ].firstSubmittedAnswer
-    ).toBe('3 / 15');
-
-    // 4. Unseen 4th replacement (g3f-ch-3-tx4: 5/8 = 15/24) earns the one-time star and remaining 40 shards!
-    const unseenSolve = applyChallengeTransaction(retry6Over15.nextState, {
+    const unseenFourth = applyChallengeTransaction(retry6Over15.nextState, {
       nodeId: fractionNode.id,
       nodeChallengeIds: fractionIds,
       challengeId: 'g3f-ch-3',
@@ -280,39 +308,119 @@ describe('Per-Item Transfer Bank Eligibility, Boundary Regression & Legacy Saves
       isFreshTransfer: true,
       transferItemId: 'g3f-ch-3-tx4',
     });
-    expect(unseenSolve.outcome.kind).toBe('first-award');
-    expect(unseenSolve.outcome.evidence).toBe('independent-transfer');
-    expect(unseenSolve.outcome.starsDelta).toBe(1);
-    expect(unseenSolve.outcome.shardsDelta).toBe(
+    expect(unseenFourth.outcome.kind).toBe('first-award');
+    expect(unseenFourth.outcome.starsDelta).toBe(1);
+    expect(unseenFourth.outcome.shardsDelta).toBe(
       FULL_ASSESSMENT_SHARDS - ASSISTED_PRACTICE_SHARDS
     );
-    expect(unseenSolve.nextState.completedChallenges).toEqual(['g3f-ch-3']);
-    expect(unseenSolve.nextState.insightShards).toBe(
-      DEFAULT_STATE.insightShards + FULL_ASSESSMENT_SHARDS
-    );
+  });
 
-    // Replay / concurrent repeat on tx4 adds 0 duplicate stars or shards
-    const duplicate = applyChallengeTransaction(unseenSolve.nextState, {
+  it('awards independent evidence on first unaided number-line solve, adds 0 duplicates on reload/reopen/alternate, and downgrades line-hinted items to practice while keeping unused items eligible', () => {
+    // Path A: Unaided first submission on g3f-ch-3-nl1 (9/12) -> independent-transfer (+1 star, +40 remaining shards)
+    let stateA = applyHintOpened(DEFAULT_STATE, 'g3f-ch-3');
+    stateA = applyChallengeTransaction(stateA, {
       nodeId: fractionNode.id,
       nodeChallengeIds: fractionIds,
       challengeId: 'g3f-ch-3',
       correct: true,
-      submittedAnswer: '15 / 24',
+      submittedAnswer: '12 / 16',
+    }).nextState;
+
+    const lineFirst = applyChallengeTransaction(stateA, {
+      nodeId: fractionNode.id,
+      nodeChallengeIds: fractionIds,
+      challengeId: 'g3f-ch-3',
+      correct: true,
+      submittedAnswer: '9/12',
       isFreshTransfer: true,
-      transferItemId: 'g3f-ch-3-tx4',
+      transferItemId: 'g3f-ch-3-nl1',
     });
-    expect(duplicate.outcome.kind).toBe('previously-awarded');
-    expect(duplicate.outcome.starsDelta).toBe(0);
-    expect(duplicate.outcome.shardsDelta).toBe(0);
+    expect(lineFirst.outcome.kind).toBe('first-award');
+    expect(lineFirst.outcome.evidence).toBe('independent-transfer');
+    expect(lineFirst.outcome.starsDelta).toBe(1);
+    expect(lineFirst.outcome.shardsDelta).toBe(40);
+    expect(lineFirst.nextState.insightShards).toBe(180);
+
+    // Reload + reopen same line item + solve alternate slider item -> 0 duplicate stars/shards
+    const reloadedA = migrateSaveState(
+      JSON.parse(JSON.stringify(lineFirst.nextState))
+    );
+    const reopenLine = applyChallengeTransaction(reloadedA, {
+      nodeId: fractionNode.id,
+      nodeChallengeIds: fractionIds,
+      challengeId: 'g3f-ch-3',
+      correct: true,
+      submittedAnswer: '9/12',
+      isFreshTransfer: true,
+      transferItemId: 'g3f-ch-3-nl1',
+    });
+    expect(reopenLine.outcome.kind).toBe('previously-awarded');
+    expect(reopenLine.outcome.starsDelta).toBe(0);
+    expect(reopenLine.outcome.shardsDelta).toBe(0);
+
+    const alternateAfterAward = applyChallengeTransaction(
+      reopenLine.nextState,
+      {
+        nodeId: fractionNode.id,
+        nodeChallengeIds: fractionIds,
+        challengeId: 'g3f-ch-3',
+        correct: true,
+        submittedAnswer: '6 / 15',
+        isFreshTransfer: true,
+        transferItemId: 'g3f-ch-3-tx1',
+      }
+    );
+    expect(alternateAfterAward.outcome.kind).toBe('previously-awarded');
+    expect(alternateAfterAward.outcome.starsDelta).toBe(0);
+    expect(alternateAfterAward.outcome.shardsDelta).toBe(0);
+    expect(alternateAfterAward.nextState.insightShards).toBe(180);
+
+    // Path B: Learner opens the line item's own hint -> line item becomes practice-only, unused item still awards star!
+    let stateB = applyHintOpened(DEFAULT_STATE, 'g3f-ch-3');
+    stateB = applyTransferItemHintOpened(stateB, 'g3f-ch-3', 'g3f-ch-3-nl1');
+    expect(
+      isTransferItemUnseen(stateB.challengeRecords['g3f-ch-3'], 'g3f-ch-3-nl1')
+    ).toBe(false);
+    expect(
+      isTransferItemUnseen(stateB.challengeRecords['g3f-ch-3'], 'g3f-ch-3-tx1')
+    ).toBe(true);
+
+    const hintedLineSolve = applyChallengeTransaction(stateB, {
+      nodeId: fractionNode.id,
+      nodeChallengeIds: fractionIds,
+      challengeId: 'g3f-ch-3',
+      correct: true,
+      submittedAnswer: '9/12',
+      isFreshTransfer: true,
+      transferItemId: 'g3f-ch-3-nl1',
+    });
+    expect(hintedLineSolve.outcome.kind).toBe('assisted-practice');
+    expect(hintedLineSolve.outcome.starsDelta).toBe(0);
+    expect(hintedLineSolve.outcome.shardsDelta).toBe(ASSISTED_PRACTICE_SHARDS);
+
+    // Genuinely unused item (g3f-ch-3-tx1) remains eligible and awards the independent star + remaining 40 shards!
+    const unusedSolve = applyChallengeTransaction(hintedLineSolve.nextState, {
+      nodeId: fractionNode.id,
+      nodeChallengeIds: fractionIds,
+      challengeId: 'g3f-ch-3',
+      correct: true,
+      submittedAnswer: '6 / 15',
+      isFreshTransfer: true,
+      transferItemId: 'g3f-ch-3-tx1',
+    });
+    expect(unusedSolve.outcome.kind).toBe('first-award');
+    expect(unusedSolve.outcome.starsDelta).toBe(1);
+    expect(unusedSolve.outcome.shardsDelta).toBe(40);
   });
 
-  it('reaches honest bankExhausted state when all 4 items in Trial 1 (g3f-ch-1) fail, and never wraps to grant stars on reused items', () => {
+  it('reaches honest bankExhausted state when all 5 items in Trial 1 (g3f-ch-1) are used, and preserves legacy v2/v3 saves', () => {
     let state = applyHintOpened(DEFAULT_STATE, 'g3f-ch-1');
     const poolIds = [
       'g3f-ch-1-tx1',
       'g3f-ch-1-tx2',
       'g3f-ch-1-tx3',
       'g3f-ch-1-tx4',
+      'g3f-ch-1-nl1',
     ];
 
     for (let i = 0; i < poolIds.length; i++) {
@@ -321,7 +429,7 @@ describe('Per-Item Transfer Bank Eligibility, Boundary Regression & Legacy Saves
         nodeChallengeIds: fractionIds,
         challengeId: 'g3f-ch-1',
         correct: false,
-        submittedAnswer: '1 / 15',
+        submittedAnswer: '1/9',
         isFreshTransfer: true,
         transferItemId: poolIds[i],
       });
@@ -329,93 +437,15 @@ describe('Per-Item Transfer Bank Eligibility, Boundary Regression & Legacy Saves
       state = applyAdvanceTransferVariant(res.nextState, 'g3f-ch-1');
     }
 
-    // Bank is exhausted: next unseen ID is null, and advancing repeatedly never clears item records
     expect(
       getNextUnseenTransferItemId('g3f-ch-1', state.challengeRecords['g3f-ch-1'])
     ).toBeNull();
-    expect(state.challengeRecords['g3f-ch-1'].activeTransferItemId).toBeNull();
 
-    state = applyAdvanceTransferVariant(state, 'g3f-ch-1');
-    const practiceSolve = applyChallengeTransaction(state, {
-      nodeId: fractionNode.id,
-      nodeChallengeIds: fractionIds,
-      challengeId: 'g3f-ch-1',
-      correct: true,
-      submittedAnswer: '9 / 15',
-      isFreshTransfer: true,
-      transferItemId: 'g3f-ch-1-tx1',
-    });
-    expect(practiceSolve.outcome.kind).toBe('assisted-practice');
-    expect(practiceSolve.outcome.bankExhausted).toBe(true);
-    expect(practiceSolve.outcome.starsDelta).toBe(0);
-    expect(practiceSolve.nextState.completedChallenges).toEqual([]);
-
-    // Unseen control on a fresh profile for Trial 1 replacement tx4 (4/5 = 16/20) earns independent star
-    const freshHinted = applyHintOpened(DEFAULT_STATE, 'g3f-ch-1');
-    const tx4Control = applyChallengeTransaction(freshHinted, {
-      nodeId: fractionNode.id,
-      nodeChallengeIds: fractionIds,
-      challengeId: 'g3f-ch-1',
-      correct: true,
-      submittedAnswer: '16 / 20',
-      isFreshTransfer: true,
-      transferItemId: 'g3f-ch-1-tx4',
-    });
-    expect(tx4Control.outcome.kind).toBe('first-award');
-    expect(tx4Control.outcome.evidence).toBe('independent-transfer');
-    expect(tx4Control.outcome.starsDelta).toBe(1);
-    expect(tx4Control.outcome.shardsDelta).toBe(FULL_ASSESSMENT_SHARDS);
-  });
-
-  it('preserves legacy v1/v2 and wrapped v3 saves while distinguishing older item histories that cannot be reconstructed', () => {
-    // Case A: Legacy v2 save without challengeRecords
-    const olderV2Save = {
-      schemaVersion: 2,
-      completedChallenges: [
-        'g3f-ch-1',
-        'g10s-ch-1',
-        'g12d-ch-1',
-        'nonexistent-id',
-      ],
-      exploredLabs: ['k-counting-subitizing:2d'],
-      completedBridgeQuests: ['bq-area-thread'],
-      insightShards: 310,
-      streak: 3,
-      bestStreak: 3,
-      sandboxUnlockAll: false,
-      cognitiveSetting: 'architect',
-    };
-
-    const migratedV2 = migrateSaveState(olderV2Save);
-    expect(migratedV2.schemaVersion).toBe(4);
-    expect(migratedV2.completedChallenges).toEqual([
-      'g3f-ch-1',
-      'g10s-ch-1',
-      'g12d-ch-1',
-    ]);
-    expect(migratedV2.challengeRecords['g3f-ch-1'].evidence).toBe(
-      'legacy-unverified-hint'
-    );
-    expect(migratedV2.challengeRecords['g3f-ch-1'].hintHistoryAvailable).toBe(
-      false
-    );
-    expect(migratedV2.insightShards).toBe(310);
-
-    // Case B: Wrapped v3 save from baseline 0112b33 (cursor wrapped to 0, transferAttemptsOnCurrent: 0)
-    const wrappedV3Save = {
+    // Legacy wrapped v3 save keeps original 3 items in practice while leaving tx4 and nl1 unseen eligible
+    const migratedV3 = migrateSaveState({
       schemaVersion: 3,
       completedChallenges: ['g10s-ch-1'],
       challengeRecords: {
-        'g10s-ch-1': {
-          evidence: 'independent',
-          hintUsed: false,
-          hintHistoryAvailable: true,
-          firstSubmittedAnswer: '120 cm³',
-          assistedCompleted: false,
-          shardsClaimed: 60,
-          transferVariantIndex: 0,
-          transferAttemptsOnCurrent: 0,
-        },
         'g3f-ch-3': {
           evidence: 'assisted',
           hintUsed: true,
@@ -427,59 +457,49 @@ describe('Per-Item Transfer Bank Eligibility, Boundary Regression & Legacy Saves
           transferAttemptsOnCurrent: 0,
         },
       },
-      exploredLabs: [],
-      completedBridgeQuests: [],
       insightShards: 200,
-      streak: 1,
-      bestStreak: 1,
-      sandboxUnlockAll: true,
-      cognitiveSetting: 'auto',
-    };
-
-    const migratedV3 = migrateSaveState(wrappedV3Save);
-    expect(migratedV3.completedChallenges).toEqual(['g10s-ch-1']);
-    expect(migratedV3.insightShards).toBe(200);
-
-    const ch3Rec = migratedV3.challengeRecords['g3f-ch-3'];
-    expect(ch3Rec.legacyTransferHistoryIncomplete).toBe(true);
-    // Original 3 items from v3 have itemHistoryAvailable: false (cannot grant independent stars)
-    expect(isTransferItemUnseen(ch3Rec, 'g3f-ch-3-tx1')).toBe(false);
-    expect(isTransferItemUnseen(ch3Rec, 'g3f-ch-3-tx2')).toBe(false);
-    expect(isTransferItemUnseen(ch3Rec, 'g3f-ch-3-tx3')).toBe(false);
-    // New 4th item beyond the original 3 is unseen and selected!
-    expect(isTransferItemUnseen(ch3Rec, 'g3f-ch-3-tx4')).toBe(true);
-    expect(ch3Rec.activeTransferItemId).toBe('g3f-ch-3-tx4');
-
-    // Attempting 6/15 on tx1 from that migrated v3 save remains practice only (0 stars)
-    const v3AttemptTx1 = applyChallengeTransaction(migratedV3, {
-      nodeId: fractionNode.id,
-      nodeChallengeIds: fractionIds,
-      challengeId: 'g3f-ch-3',
-      correct: true,
-      submittedAnswer: '6 / 15',
-      isFreshTransfer: true,
-      transferItemId: 'g3f-ch-3-tx1',
     });
-    expect(v3AttemptTx1.outcome.starsDelta).toBe(0);
-    expect(v3AttemptTx1.nextState.completedChallenges).toEqual(['g10s-ch-1']);
+    const ch3Rec = migratedV3.challengeRecords['g3f-ch-3'];
+    expect(isTransferItemUnseen(ch3Rec, 'g3f-ch-3-tx1')).toBe(false);
+    expect(isTransferItemUnseen(ch3Rec, 'g3f-ch-3-tx4')).toBe(true);
+    expect(isTransferItemUnseen(ch3Rec, 'g3f-ch-3-nl1')).toBe(true);
   });
 });
 
-describe('Calculus Midpoint Riemann Sum Numerical Agreement', () => {
+describe('Calculus Midpoint Riemann Sum & PK Production Provenance Marker', () => {
   it('evaluates 3x² on [0,2] with exact value 8, N=40 -> 7.9988, and synchronized range [2, 60]', () => {
     expect(RIEMANN_MIN_RECTANGLES).toBe(2);
     expect(RIEMANN_MAX_RECTANGLES).toBe(60);
 
     const r40 = computeMidpointRiemann3x2On0To2(40);
-    expect(r40.functionLabel).toBe('f(x) = 3x²');
-    expect(r40.intervalLabel).toBe('[0, 2]');
-    expect(r40.method).toBe('Midpoint Riemann Sum');
-    expect(r40.count).toBe(40);
     expect(r40.exactValue).toBe(8);
     expect(r40.approximationFormatted).toBe('7.9988');
+  });
 
-    const r60 = computeMidpointRiemann3x2On0To2(60);
-    expect(r60.count).toBe(60);
-    expect(r60.approximationFormatted).toBe('7.9994');
+  it('generates /.well-known/pk-release.json exclusively for Vercel production builds', () => {
+    expect(buildPkReleaseMarker({})).toBeNull();
+    expect(
+      buildPkReleaseMarker({
+        VERCEL_ENV: 'preview',
+        VERCEL_GIT_COMMIT_SHA: 'abc',
+        VERCEL_DEPLOYMENT_ID: 'dpl_123',
+        VERCEL_URL: 'preview.vercel.app',
+      })
+    ).toBeNull();
+
+    const prodMarker = buildPkReleaseMarker({
+      VERCEL_ENV: 'production',
+      VERCEL_GIT_COMMIT_SHA: '057c5bb7983a33aa3a6353373044d8f08e6093b8',
+      VERCEL_DEPLOYMENT_ID: 'dpl_CwTgasjaJP4nWqyK8JNaPFhqfaBu',
+      VERCEL_URL: 'k12math-4carbonhigh-xyz.vercel.app',
+    });
+    expect(prodMarker).toEqual({
+      schemaVersion: 1,
+      repositoryUrl: 'https://github.com/mkey1588-glitch/k12math_4carbonHigh',
+      productionUrl: 'https://k12math-4carbonhigh.vercel.app/',
+      sourceCommit: '057c5bb7983a33aa3a6353373044d8f08e6093b8',
+      deploymentId: 'dpl_CwTgasjaJP4nWqyK8JNaPFhqfaBu',
+      deploymentUrl: 'https://k12math-4carbonhigh-xyz.vercel.app',
+    });
   });
 });

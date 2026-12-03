@@ -40,9 +40,12 @@ if (fractionSliderTrials.length < 2) {
   process.exit(1);
 }
 for (const trial of fractionSliderTrials) {
-  if (!trial.freshTransferVariants || trial.freshTransferVariants.length < 4) {
+  const variants = trial.freshTransferVariants ?? [];
+  const sliderVariants = variants.filter((v) => v.kind !== 'number-line');
+  const lineVariants = variants.filter((v) => v.kind === 'number-line');
+  if (sliderVariants.length < 4 || lineVariants.length < 1) {
     console.error(
-      `❌ Fraction calibration "${trial.id}" must provide at least 4 distinct transfer calibrations (3 original + >= 1 unseen replacement); found ${trial.freshTransferVariants?.length ?? 0}.`
+      `❌ Fraction calibration "${trial.id}" must provide >= 4 slider calibrations and >= 1 number-line transfer item; found ${sliderVariants.length} slider and ${lineVariants.length} number-line.`
     );
     process.exit(1);
   }

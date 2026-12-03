@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/write-pk-release.mjs",
     "preview": "vite preview",
     "check:curriculum": "tsx scripts/check-curriculum.ts",
     "test:unit": "vitest run",

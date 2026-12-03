@@ -46,6 +46,7 @@ interface ConceptChamberProps {
   streak: number;
   onMarkLabExplored: (nodeId: string, kind: '3d' | '2d') => void;
   onHintOpened: (challengeId: string) => void;
+  onTransferItemHintOpened: (challengeId: string, itemId: string) => void;
   onSubmitAttempt: (input: ChallengeAttemptInput) => ChallengeTransactionOutcome;
   onSelectTransferItem: (
     challengeId: string,
@@ -74,6 +75,7 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
   streak,
   onMarkLabExplored,
   onHintOpened,
+  onTransferItemHintOpened,
   onSubmitAttempt,
   onSelectTransferItem,
   onAdvanceTransferVariant,
@@ -512,6 +514,7 @@ export const ConceptChamber: React.FC<ConceptChamberProps> = ({
               challengeRecords={challengeRecords}
               streak={streak}
               onHintOpened={onHintOpened}
+              onTransferItemHintOpened={onTransferItemHintOpened}
               onSubmitAttempt={onSubmitAttempt}
               onSelectTransferItem={onSelectTransferItem}
               onAdvanceTransferVariant={onAdvanceTransferVariant}

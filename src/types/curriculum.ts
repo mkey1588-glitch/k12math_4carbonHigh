@@ -106,13 +106,42 @@ export interface SliderCalibrationConfig {
   highDiagnostic?: string;
 }
 
+export interface NumberLineUnitOption {
+  /** Number of equal intervals partitioning [0, 1], e.g. 4, 8, 12, 16 */
+  intervals: number;
+  /** Readable unit label, e.g. "twelfths (/ 12)" */
+  unitName: string;
+}
+
+export interface NumberLineTransferConfig {
+  /** Target fraction numerator & denominator, e.g. 3/4 */
+  targetNumerator: number;
+  targetDenominator: number;
+  targetLabel: string;
+  /** Explicit requested equal-interval unit, e.g. 12 ("twelfths") */
+  requestedIntervals: number;
+  requestedUnitName: string;
+  /** Expected numerator tick on `requestedIntervals`, e.g. 9 for 9/12 */
+  targetTick: number;
+  /** Non-solved starting tick on `requestedIntervals`, e.g. 5 for 5/12 */
+  initialTick: number;
+  /** Starting partition count (matching `requestedIntervals` by default) */
+  initialIntervals: number;
+  /** Selectable equal-partition units so wrong-unit responses can be distinguished */
+  unitOptions: NumberLineUnitOption[];
+  /** Item-level scaffold hints; opening a line hint marks that line item as practice-only */
+  scaffoldHints: Record<CognitiveStageId, string>;
+}
+
 export interface FreshTransferVariant {
   id: string;
+  kind?: 'slider' | 'number-line';
   title: string;
   storyContext: string;
   prompt: string;
   formulaHintLatex: string;
-  sliderConfig: SliderCalibrationConfig;
+  sliderConfig?: SliderCalibrationConfig;
+  numberLineConfig?: NumberLineTransferConfig;
   deepWhyExplanation: string;
 }
 

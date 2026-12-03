@@ -41,6 +41,7 @@ export const App: React.FC = () => {
     state,
     markLabExplored,
     markChallengeHintOpened,
+    markTransferItemHintOpened,
     submitChallengeAttempt,
     selectTransferItem,
     advanceTransferVariant,
@@ -559,6 +560,7 @@ export const App: React.FC = () => {
           streak={state.streak}
           onMarkLabExplored={markLabExplored}
           onHintOpened={markChallengeHintOpened}
+          onTransferItemHintOpened={markTransferItemHintOpened}
           onSubmitAttempt={submitChallengeAttempt}
           onSelectTransferItem={selectTransferItem}
           onAdvanceTransferVariant={advanceTransferVariant}

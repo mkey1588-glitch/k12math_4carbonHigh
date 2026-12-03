@@ -966,6 +966,45 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
             deepWhyExplanation:
               'Subdividing each fifth into 4 equal graduations creates 20ths, scaling 4 fifths to 4 × 4 = 16 twentieths (16/20 = 4/5)!',
           },
+          {
+            id: 'g3f-ch-1-nl1',
+            kind: 'number-line',
+            title: 'Sunbeam 9-Interval Number Line',
+            storyContext:
+              'After calibrating 2/3 in twelfths, Surveyor Sol partitions a [0, 1] sunbeam rail into 9 equal intervals (ninths) to lock the 2/3 prism marker!',
+            prompt:
+              'Using 9 equal intervals (requested unit: ninths, / 9), identify the point for 2/3 on the [0, 1] number line!',
+            formulaHintLatex:
+              '0 \\;\\cdots\\; \\frac{\\text{?}}{9} = \\frac{2}{3} \\;\\cdots\\; 1',
+            numberLineConfig: {
+              targetNumerator: 2,
+              targetDenominator: 3,
+              targetLabel: '2/3',
+              requestedIntervals: 9,
+              requestedUnitName: 'ninths',
+              targetTick: 6,
+              initialTick: 3,
+              initialIntervals: 9,
+              unitOptions: [
+                { intervals: 3, unitName: 'thirds (/ 3)' },
+                { intervals: 6, unitName: 'sixths (/ 6)' },
+                { intervals: 9, unitName: 'ninths (/ 9)' },
+                { intervals: 12, unitName: 'twelfths (/ 12)' },
+              ],
+              scaffoldHints: {
+                explorer:
+                  'Group the 9 equal hops into 3 matching jumps—each third-jump covers 3 hops! Two jumps land at 3 + 3 = 6 ninths (6/9)!',
+                builder:
+                  'On 9 equal intervals, 1/3 = 3/9 and 2/3 = 6/9 in the requested ninths unit.',
+                architect:
+                  'Scale 2/3 by 3/3 so the interval unit is ninths: (2 × 3)/(3 × 3) = 6/9.',
+                theorist:
+                  'Coordinate 2/3 on the 9-interval mesh {k/9} corresponds uniquely to k = 9 · (2/3) = 6 → 6/9.',
+              },
+            },
+            deepWhyExplanation:
+              'Partitioning [0, 1] into 9 equal intervals makes each 1/3 span 3/9, placing 2/3 at 6/9 in the requested ninths unit!',
+          },
         ],
       },
       {
@@ -1101,6 +1140,45 @@ export const ELEMENTARY_CONCEPTS: ConceptNode[] = [
             },
             deepWhyExplanation:
               'Subdividing each eighth into 3 equal slots creates 24ths, scaling 5 eighths to 5 × 3 = 15 twenty-fourths (15/24 = 5/8)!',
+          },
+          {
+            id: 'g3f-ch-3-nl1',
+            kind: 'number-line',
+            title: 'Monochord 12-Interval Number Line',
+            storyContext:
+              'After calibrating 3/4 in sixteenths, Luthiers partition a [0, 1] monochord bridge into 12 equal intervals (twelfths) to place the 3/4 harmonic fret!',
+            prompt:
+              'Using 12 equal intervals (requested unit: twelfths, / 12), identify the point for 3/4 on the [0, 1] number line!',
+            formulaHintLatex:
+              '0 \\;\\cdots\\; \\frac{\\text{?}}{12} = \\frac{3}{4} \\;\\cdots\\; 1',
+            numberLineConfig: {
+              targetNumerator: 3,
+              targetDenominator: 4,
+              targetLabel: '3/4',
+              requestedIntervals: 12,
+              requestedUnitName: 'twelfths',
+              targetTick: 9,
+              initialTick: 5,
+              initialIntervals: 12,
+              unitOptions: [
+                { intervals: 4, unitName: 'fourths (/ 4)' },
+                { intervals: 8, unitName: 'eighths (/ 8)' },
+                { intervals: 12, unitName: 'twelfths (/ 12)' },
+                { intervals: 16, unitName: 'sixteenths (/ 16)' },
+              ],
+              scaffoldHints: {
+                explorer:
+                  'Group the 12 equal hops into 4 matching quarter-jumps—each jump covers 3 hops! Three jumps land at 3 + 3 + 3 = 9 twelfths (9/12)!',
+                builder:
+                  'On 12 equal intervals, 1/4 = 3/12, 2/4 = 6/12, and 3/4 = 9/12 in the requested twelfths unit.',
+                architect:
+                  'Scale 3/4 by 3/3 so the interval unit is twelfths: (3 × 3)/(4 × 3) = 9/12.',
+                theorist:
+                  'Coordinate 3/4 on the 12-interval mesh {k/12} corresponds uniquely to k = 12 · (3/4) = 9 → 9/12.',
+              },
+            },
+            deepWhyExplanation:
+              'Partitioning [0, 1] into 12 equal intervals makes each 1/4 span 3/12, placing 3/4 at 9/12 in the requested twelfths unit!',
           },
         ],
       },

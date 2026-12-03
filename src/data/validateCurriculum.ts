@@ -223,29 +223,79 @@ export function validateCurriculumGraph(
                 );
               }
               seenTitles.add(tx.title);
-              if (
-                tx.sliderConfig.target < tx.sliderConfig.min ||
-                tx.sliderConfig.target > tx.sliderConfig.max
-              ) {
-                errors.push(
-                  `Transfer variant "${tx.id}" target ${tx.sliderConfig.target} outside [${tx.sliderConfig.min}, ${tx.sliderConfig.max}].`
-                );
+
+              if (tx.kind === 'number-line') {
+                const nl = tx.numberLineConfig;
+                if (!nl) {
+                  errors.push(
+                    `Number-line transfer variant "${tx.id}" is missing numberLineConfig.`
+                  );
+                } else {
+                  if (nl.requestedIntervals < 2) {
+                    errors.push(
+                      `Number-line transfer variant "${tx.id}" must have >= 2 equal intervals.`
+                    );
+                  }
+                  if (
+                    nl.targetTick <= 0 ||
+                    nl.targetTick >= nl.requestedIntervals
+                  ) {
+                    errors.push(
+                      `Number-line transfer variant "${tx.id}" targetTick ${nl.targetTick} outside (0, ${nl.requestedIntervals}).`
+                    );
+                  }
+                  if (nl.initialTick === nl.targetTick && nl.initialIntervals === nl.requestedIntervals) {
+                    errors.push(
+                      `Number-line transfer variant "${tx.id}" starts already solved at initial position.`
+                    );
+                  }
+                  if (
+                    nl.targetTick * nl.targetDenominator !==
+                    nl.targetNumerator * nl.requestedIntervals
+                  ) {
+                    errors.push(
+                      `Number-line transfer variant "${tx.id}" target ${nl.targetTick}/${nl.requestedIntervals} does not equal ${nl.targetNumerator}/${nl.targetDenominator}.`
+                    );
+                  }
+                  if (
+                    nl.unitOptions.length < 2 ||
+                    !nl.unitOptions.some(
+                      (u) => u.intervals === nl.requestedIntervals
+                    )
+                  ) {
+                    errors.push(
+                      `Number-line transfer variant "${tx.id}" must include requestedIntervals ${nl.requestedIntervals} among >= 2 unitOptions.`
+                    );
+                  }
+                }
+              } else {
+                const sCfg = tx.sliderConfig;
+                if (!sCfg) {
+                  errors.push(
+                    `Slider transfer variant "${tx.id}" is missing sliderConfig.`
+                  );
+                } else {
+                  if (sCfg.target < sCfg.min || sCfg.target > sCfg.max) {
+                    errors.push(
+                      `Transfer variant "${tx.id}" target ${sCfg.target} outside [${sCfg.min}, ${sCfg.max}].`
+                    );
+                  }
+                  if (
+                    Math.abs(sCfg.initial - sCfg.target) <= sCfg.tolerance
+                  ) {
+                    errors.push(
+                      `Transfer variant "${tx.id}" starts already solved at initial value.`
+                    );
+                  }
+                  const pairKey = `${sCfg.target}/${sCfg.max}`;
+                  if (seenNumberPairs.has(pairKey)) {
+                    errors.push(
+                      `Transfer variant "${tx.id}" (${pairKey}) must use different numbers from parent challenge "${ch.id}" and sibling transfer items.`
+                    );
+                  }
+                  seenNumberPairs.add(pairKey);
+                }
               }
-              if (
-                Math.abs(tx.sliderConfig.initial - tx.sliderConfig.target) <=
-                tx.sliderConfig.tolerance
-              ) {
-                errors.push(
-                  `Transfer variant "${tx.id}" starts already solved at initial value.`
-                );
-              }
-              const pairKey = `${tx.sliderConfig.target}/${tx.sliderConfig.max}`;
-              if (seenNumberPairs.has(pairKey)) {
-                errors.push(
-                  `Transfer variant "${tx.id}" (${pairKey}) must use different numbers from parent challenge "${ch.id}" and sibling transfer items.`
-                );
-              }
-              seenNumberPairs.add(pairKey);
             }
           }
         }

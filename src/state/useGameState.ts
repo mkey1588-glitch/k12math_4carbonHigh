@@ -28,6 +28,8 @@ export interface TransferItemAttemptRecord {
   attemptCount: number;
   firstAttemptCorrect: boolean;
   practiceCompleted: boolean;
+  /** True when the learner opened the item-level scaffold hint on this transfer item */
+  hintUsed?: boolean;
   /** False when migrated from an older save where per-item history could not be reconstructed */
   itemHistoryAvailable: boolean;
 }
@@ -138,7 +140,8 @@ const MASTERED_EVIDENCE_ORIGINS: ReadonlySet<EvidenceOrigin> = new Set([
 ]);
 
 /**
- * Returns true strictly when `itemId` has zero recorded attempts AND its item history is available.
+ * Returns true strictly when `itemId` has zero recorded attempts, did not open its item hint,
+ * AND its item history is available.
  */
 export function isTransferItemUnseen(
   record: ChallengeEvidenceRecord | undefined,
@@ -146,7 +149,11 @@ export function isTransferItemUnseen(
 ): boolean {
   const itemRec = record?.transferItemRecords?.[itemId];
   if (!itemRec) return true;
-  return itemRec.attemptCount === 0 && itemRec.itemHistoryAvailable !== false;
+  return (
+    itemRec.attemptCount === 0 &&
+    !itemRec.hintUsed &&
+    itemRec.itemHistoryAvailable !== false
+  );
 }
 
 /**
@@ -239,6 +246,7 @@ function sanitizeTransferItemRecords(
           : 0,
       firstAttemptCorrect: Boolean(ir.firstAttemptCorrect),
       practiceCompleted: Boolean(ir.practiceCompleted),
+      ...(ir.hintUsed ? { hintUsed: true } : {}),
       itemHistoryAvailable:
         typeof ir.itemHistoryAvailable === 'boolean'
           ? ir.itemHistoryAvailable
@@ -675,7 +683,12 @@ export function applyChallengeTransaction(
     ) => {
       const hasRemainingUnseen = variants.some((v) => {
         const rec = updatedRecords[v.id];
-        return !rec || (rec.attemptCount === 0 && rec.itemHistoryAvailable !== false);
+        return (
+          !rec ||
+          (rec.attemptCount === 0 &&
+            !rec.hintUsed &&
+            rec.itemHistoryAvailable !== false)
+        );
       });
       return {
         hasRemainingUnseen,
@@ -683,12 +696,15 @@ export function applyChallengeTransaction(
       };
     };
 
+    const preservedHintFlag = prevItemRec?.hintUsed ? { hintUsed: true } : {};
+
     if (!correct) {
       const nextItemRec: TransferItemAttemptRecord = {
         firstSubmittedAnswer: firstItemAnswer,
         attemptCount: nextAttemptCount,
         firstAttemptCorrect: prevItemRec?.firstAttemptCorrect ?? false,
         practiceCompleted: prevItemRec?.practiceCompleted ?? false,
+        ...preservedHintFlag,
         itemHistoryAvailable: prevItemRec?.itemHistoryAvailable ?? true,
       };
       const nextTransferRecords = {
@@ -732,6 +748,7 @@ export function applyChallengeTransaction(
         attemptCount: nextAttemptCount,
         firstAttemptCorrect: prevItemRec?.firstAttemptCorrect ?? false,
         practiceCompleted: true,
+        ...preservedHintFlag,
         itemHistoryAvailable: prevItemRec?.itemHistoryAvailable ?? true,
       };
       const nextRec: ChallengeEvidenceRecord = {
@@ -819,6 +836,7 @@ export function applyChallengeTransaction(
       attemptCount: nextAttemptCount,
       firstAttemptCorrect: prevItemRec?.firstAttemptCorrect ?? false,
       practiceCompleted: true,
+      ...preservedHintFlag,
       itemHistoryAvailable: prevItemRec?.itemHistoryAvailable ?? true,
     };
     const nextTransferRecords = {
@@ -1027,6 +1045,47 @@ export function applyChallengeTransaction(
 }
 
 /**
+ * Marks a specific transfer item (e.g. a number-line transfer item) as having opened its item hint,
+ * turning that item into Practice Mode while keeping all genuinely unused items eligible.
+ */
+export function applyTransferItemHintOpened(
+  prev: GameProgressState,
+  challengeId: string,
+  itemId: string
+): GameProgressState {
+  const variants = CHALLENGE_MAP.get(challengeId)?.freshTransferVariants ?? [];
+  if (!variants.some((v) => v.id === itemId)) return prev;
+  const existing =
+    prev.challengeRecords[challengeId] ?? createEmptyEvidenceRecord();
+  const prevItemRec = existing.transferItemRecords[itemId];
+  if (prevItemRec?.hintUsed) return prev;
+
+  const nextItemRec: TransferItemAttemptRecord = {
+    firstSubmittedAnswer: prevItemRec?.firstSubmittedAnswer ?? null,
+    attemptCount: prevItemRec?.attemptCount ?? 0,
+    firstAttemptCorrect: prevItemRec?.firstAttemptCorrect ?? false,
+    practiceCompleted: prevItemRec?.practiceCompleted ?? false,
+    hintUsed: true,
+    itemHistoryAvailable: prevItemRec?.itemHistoryAvailable ?? true,
+  };
+
+  return {
+    ...prev,
+    challengeRecords: {
+      ...prev.challengeRecords,
+      [challengeId]: {
+        ...existing,
+        activeTransferItemId: itemId,
+        transferItemRecords: {
+          ...existing.transferItemRecords,
+          [itemId]: nextItemRec,
+        },
+      },
+    },
+  };
+}
+
+/**
  * Selects a specific transfer item by stable ID without ever clearing `transferItemRecords`.
  */
 export function applySelectTransferItem(
@@ -1140,6 +1199,17 @@ export function useGameState() {
     [commitState]
   );
 
+  const markTransferItemHintOpened = useCallback(
+    (challengeId: string, itemId: string) => {
+      const prev = stateRef.current;
+      const next = applyTransferItemHintOpened(prev, challengeId, itemId);
+      if (next !== prev) {
+        commitState(next);
+      }
+    },
+    [commitState]
+  );
+
   const submitChallengeAttempt = useCallback(
     (input: ChallengeAttemptInput): ChallengeTransactionOutcome => {
       const prev = stateRef.current;
@@ -1244,6 +1314,7 @@ export function useGameState() {
     state,
     markLabExplored,
     markChallengeHintOpened,
+    markTransferItemHintOpened,
     submitChallengeAttempt,
     selectTransferItem,
     advanceTransferVariant,
