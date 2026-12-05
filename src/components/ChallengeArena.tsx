@@ -7,7 +7,11 @@ import {
   SliderCalibrationConfig,
 } from '../types/curriculum';
 import { COGNITIVE_STAGES } from '../data/realmsAndStrands';
-import { evaluateNumberLineSubmission } from '../data/numberLineMath';
+import {
+  ExactFractionPosition,
+  computeNumberLineAlignment,
+  evaluateNumberLineSubmission,
+} from '../data/numberLineMath';
 import {
   ChallengeAttemptInput,
   ChallengeEvidenceRecord,
@@ -80,6 +84,7 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
   const slider2Id = useId();
   const unitSelectId = useId();
   const numberLineRangeId = useId();
+  const unalignedReasonId = useId();
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const slider1Ref = useRef<HTMLInputElement | null>(null);
@@ -170,9 +175,23 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
   const [lineIntervals, setLineIntervals] = useState<number>(
     activeNumberLineConfig?.initialIntervals ?? 12
   );
-  const [lineTick, setLineTick] = useState<number>(
-    activeNumberLineConfig?.initialTick ?? 5
-  );
+  const [linePosition, setLinePosition] = useState<ExactFractionPosition>({
+    numerator: activeNumberLineConfig?.initialTick ?? 5,
+    denominator: activeNumberLineConfig?.initialIntervals ?? 12,
+  });
+  const lineAlignment = computeNumberLineAlignment(linePosition, lineIntervals);
+
+  const selectTickOnCurrentGrid = (tick: number) => {
+    const clamped = Math.max(0, Math.min(lineIntervals, Math.round(tick)));
+    setLinePosition({ numerator: clamped, denominator: lineIntervals });
+    soundEngine.playHarmonicTone(280 + clamped * 14, 0.07);
+  };
+
+  const handlePartitionChange = (nextIntervals: number) => {
+    if (!Number.isFinite(nextIntervals) || nextIntervals < 1) return;
+    setLineIntervals(nextIntervals);
+    soundEngine.playClick(1.05);
+  };
   const [selectedOpt, setSelectedOpt] = useState<number | null>(null);
   const [showHint, setShowHint] = useState<boolean>(false);
   const [showLineHint, setShowLineHint] = useState<boolean>(false);
@@ -218,7 +237,10 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
     setInTransferMode(true);
     if (variant.kind === 'number-line' && variant.numberLineConfig) {
       setLineIntervals(variant.numberLineConfig.initialIntervals);
-      setLineTick(variant.numberLineConfig.initialTick);
+      setLinePosition({
+        numerator: variant.numberLineConfig.initialTick,
+        denominator: variant.numberLineConfig.initialIntervals,
+      });
     } else if (variant.sliderConfig) {
       setVal1(variant.sliderConfig.initial);
       setVal2(variant.sliderConfig.secondaryInitial ?? 0);
@@ -405,9 +427,13 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
 
   const handleNumberLineCheck = () => {
     if (!activeNumberLineConfig || !activeTransferVariant) return;
+    const alignment = computeNumberLineAlignment(linePosition, lineIntervals);
+    if (!alignment.isAligned) {
+      return;
+    }
     const evalRes = evaluateNumberLineSubmission(
       activeNumberLineConfig,
-      lineTick,
+      alignment.exactTick,
       lineIntervals
     );
 
@@ -946,17 +972,7 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                     data-testid="numberline-unit-select"
                     value={lineIntervals}
                     onChange={(e) => {
-                      const nextIntervals = Number(e.target.value);
-                      const scaledTick = Math.max(
-                        0,
-                        Math.min(
-                          nextIntervals,
-                          Math.round((lineTick / lineIntervals) * nextIntervals)
-                        )
-                      );
-                      setLineIntervals(nextIntervals);
-                      setLineTick(scaledTick);
-                      soundEngine.playClick(1.05);
+                      handlePartitionChange(Number(e.target.value));
                     }}
                     className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-semibold text-cyan-200 cursor-pointer max-w-full"
                   >
@@ -975,26 +991,71 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                 </span>
               </div>
 
-              {/* Visible [0, 1] Equal-Partition Number Line synchronized with keyboard slider */}
+              {/* Touch & Keyboard Accessible Partition Selector Pills */}
+              <div
+                role="group"
+                aria-label="Equal interval partitions"
+                data-testid="numberline-partition-pills"
+                className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+              >
+                {activeNumberLineConfig.unitOptions.map((opt) => {
+                  const isCurrentPartition = lineIntervals === opt.intervals;
+                  return (
+                    <button
+                      key={opt.intervals}
+                      type="button"
+                      data-testid={`partition-option-${opt.intervals}`}
+                      aria-pressed={isCurrentPartition}
+                      onClick={() => handlePartitionChange(opt.intervals)}
+                      className={`min-h-[36px] px-2 py-1.5 rounded-lg border text-[11px] font-semibold transition cursor-pointer touch-manipulation text-center ${
+                        isCurrentPartition
+                          ? 'bg-cyan-400/25 border-cyan-300 text-cyan-100 shadow-sm'
+                          : 'bg-slate-900/90 border-slate-700 text-slate-300 hover:border-cyan-400/60 hover:text-cyan-100'
+                      }`}
+                    >
+                      {opt.unitName}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Visible [0, 1] Equal-Partition Number Line synchronized with exact fraction state */}
               <div
                 data-testid="numberline-visual-track"
-                className="pt-5 pb-3 px-3 rounded-xl bg-slate-900/90 border border-slate-800 select-none min-w-0"
+                className="pt-6 pb-3 px-4 rounded-xl bg-slate-900/90 border border-slate-800 select-none min-w-0 overflow-hidden"
               >
                 <div className="relative h-8 w-full">
                   {/* Main [0, 1] rail */}
                   <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-slate-700" />
-                  {/* Highlighted span from 0 to selected tick */}
+                  {/* Highlighted span from 0 to exact selected fraction */}
                   <div
                     className="absolute left-0 top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-gradient-to-r from-cyan-400 to-amber-400 transition-all duration-100"
                     style={{
-                      width: `${(lineTick / lineIntervals) * 100}%`,
+                      width: `${lineAlignment.percent}%`,
                     }}
                   />
 
-                  {/* Equal partition tick marks (pointer-clickable; keyboard uses synchronized slider below) */}
+                  {/* Bounding neighbor interval highlight when between ticks */}
+                  {!lineAlignment.isAligned ? (
+                    <div
+                      data-testid="numberline-bounding-interval"
+                      className="absolute top-1/2 -translate-y-1/2 h-2.5 rounded-full bg-cyan-400/25 border border-cyan-300/60 pointer-events-none"
+                      style={{
+                        left: `${(lineAlignment.lowerTick / lineIntervals) * 100}%`,
+                        width: `${(1 / lineIntervals) * 100}%`,
+                      }}
+                    />
+                  ) : null}
+
+                  {/* Equal partition tick marks (touch & pointer operable) */}
                   {Array.from({ length: lineIntervals + 1 }, (_, k) => {
                     const pct = (k / lineIntervals) * 100;
-                    const isSelected = k === lineTick;
+                    const isExactSelected =
+                      lineAlignment.isAligned && k === lineAlignment.exactTick;
+                    const isBoundingNeighbor =
+                      !lineAlignment.isAligned &&
+                      (k === lineAlignment.lowerTick ||
+                        k === lineAlignment.upperTick);
                     const isEndpoint = k === 0 || k === lineIntervals;
                     return (
                       <button
@@ -1003,18 +1064,21 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                         tabIndex={-1}
                         data-testid={`numberline-tick-${k}`}
                         aria-label={`Select ${k}/${lineIntervals} on number line`}
-                        aria-pressed={isSelected}
+                        aria-pressed={isExactSelected}
                         onClick={() => {
-                          setLineTick(k);
-                          soundEngine.playHarmonicTone(280 + k * 14, 0.07);
+                          selectTickOnCurrentGrid(k);
                         }}
                         style={{ left: `${pct}%` }}
-                        className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-7 flex items-center justify-center cursor-pointer group"
+                        className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 ${
+                          lineIntervals <= 9 ? 'w-5' : 'w-4'
+                        } h-8 flex items-center justify-center cursor-pointer touch-manipulation group`}
                       >
                         <span
                           className={`block rounded-full transition-all ${
-                            isSelected
+                            isExactSelected
                               ? 'w-3.5 h-3.5 bg-amber-300 ring-2 ring-amber-100 shadow'
+                              : isBoundingNeighbor
+                              ? 'w-2 h-4 bg-cyan-300 ring-1 ring-cyan-100'
                               : isEndpoint
                               ? 'w-1 h-4 bg-slate-200 group-hover:bg-cyan-300'
                               : 'w-0.5 h-3 bg-slate-400 group-hover:bg-cyan-300'
@@ -1024,14 +1088,36 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                     );
                   })}
 
-                  {/* Active floating marker callout showing exact visible position */}
+                  {/* Distinct point indicator on the rail when strictly between ticks */}
+                  {!lineAlignment.isAligned ? (
+                    <div
+                      data-testid="numberline-unaligned-point"
+                      style={{ left: `${lineAlignment.percent}%` }}
+                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rotate-45 bg-cyan-300 border border-slate-950 shadow pointer-events-none"
+                    />
+                  ) : null}
+
+                  {/* Active floating marker callout showing exact preserved or aligned position */}
                   <div
                     data-testid="numberline-active-marker"
-                    data-position={`${lineTick}/${lineIntervals}`}
-                    style={{ left: `${(lineTick / lineIntervals) * 100}%` }}
-                    className="absolute -top-5 -translate-x-1/2 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-mono-tech font-extrabold text-[10px] leading-none whitespace-nowrap shadow"
+                    data-position={lineAlignment.displayFraction}
+                    data-aligned={lineAlignment.isAligned ? 'true' : 'false'}
+                    style={{
+                      left: `${lineAlignment.percent}%`,
+                      transform:
+                        lineAlignment.percent <= 6
+                          ? 'translateX(0%)'
+                          : lineAlignment.percent >= 94
+                          ? 'translateX(-100%)'
+                          : 'translateX(-50%)',
+                    }}
+                    className={`absolute -top-5 px-1.5 py-0.5 rounded font-mono-tech font-extrabold text-[10px] leading-none whitespace-nowrap shadow ${
+                      lineAlignment.isAligned
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-cyan-300 text-slate-950'
+                    }`}
                   >
-                    {lineTick}/{lineIntervals}
+                    {lineAlignment.displayFraction}
                   </div>
                 </div>
 
@@ -1040,6 +1126,70 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                   <span>1 ({lineIntervals}/{lineIntervals})</span>
                 </div>
               </div>
+
+              {/* Alignment Readout & Between-Ticks Teaching Guide */}
+              <div
+                data-testid="numberline-alignment-status"
+                aria-live="polite"
+                className={`text-xs font-mono-tech px-2.5 py-1.5 rounded-lg border ${
+                  lineAlignment.isAligned
+                    ? 'bg-emerald-950/35 border-emerald-400/35 text-emerald-200'
+                    : 'bg-cyan-950/50 border-cyan-400/50 text-cyan-100'
+                }`}
+              >
+                {lineAlignment.isAligned
+                  ? `Exact tick match: ${lineAlignment.displayFraction} lands on tick ${lineAlignment.exactTick} of ${lineIntervals}.`
+                  : `Between ticks: ${lineAlignment.displayFraction} stays at its exact position strictly between ${lineAlignment.lowerLabel} and ${lineAlignment.upperLabel} on / ${lineIntervals}.`}
+              </div>
+
+              {!lineAlignment.isAligned ? (
+                <div
+                  id={unalignedReasonId}
+                  role="status"
+                  data-testid="numberline-unaligned-notice"
+                  className="rounded-xl bg-cyan-950/55 border border-cyan-400/55 p-3 text-xs text-cyan-100 leading-relaxed space-y-2"
+                >
+                  <div className="font-bold text-cyan-200">
+                    Unaligned Preview Unavailable for Assessment —{' '}
+                    {lineAlignment.displayFraction} Lies Between{' '}
+                    {lineAlignment.lowerLabel} and {lineAlignment.upperLabel}
+                  </div>
+                  <p>
+                    {lineIntervals} equal intervals cannot express{' '}
+                    {lineAlignment.displayFraction} as a whole-number tick count
+                    ({lineAlignment.lowerLabel} &lt;{' '}
+                    {lineAlignment.displayFraction} &lt;{' '}
+                    {lineAlignment.upperLabel}). To submit a representable
+                    answer, switch the partition to a compatible unit (such as{' '}
+                    {activeNumberLineConfig.requestedUnitName}, /{' '}
+                    {activeNumberLineConfig.requestedIntervals}) or deliberately
+                    choose a tick on this grid. Previewing partitions never
+                    spends an attempt, marks a hint, or awards evidence.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      data-testid="choose-lower-tick-btn"
+                      onClick={() =>
+                        selectTickOnCurrentGrid(lineAlignment.lowerTick)
+                      }
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-900 border border-cyan-400/60 text-[11px] font-bold text-cyan-100 hover:bg-cyan-400/20 cursor-pointer touch-manipulation"
+                    >
+                      Choose {lineAlignment.lowerLabel}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="choose-upper-tick-btn"
+                      onClick={() =>
+                        selectTickOnCurrentGrid(lineAlignment.upperTick)
+                      }
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-900 border border-cyan-400/60 text-[11px] font-bold text-cyan-100 hover:bg-cyan-400/20 cursor-pointer touch-manipulation"
+                    >
+                      Choose {lineAlignment.upperLabel}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
 
               {/* Synchronized Keyboard Range Control */}
               <div>
@@ -1054,7 +1204,7 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                     data-testid="numberline-selected-readout"
                     className="font-mono-tech font-bold text-amber-300 text-base"
                   >
-                    {lineTick}/{lineIntervals}
+                    {lineAlignment.displayFraction}
                   </span>
                 </div>
                 <input
@@ -1063,31 +1213,74 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                   type="range"
                   min={0}
                   max={lineIntervals}
-                  step={1}
-                  value={lineTick}
+                  step={lineAlignment.isAligned ? 1 : 'any'}
+                  value={
+                    lineAlignment.isAligned
+                      ? lineAlignment.exactTick
+                      : (linePosition.numerator * lineIntervals) /
+                        linePosition.denominator
+                  }
                   aria-label="Number-Line Position"
-                  aria-valuetext={`${lineTick}/${lineIntervals}`}
+                  aria-valuetext={
+                    lineAlignment.isAligned
+                      ? `${lineAlignment.displayFraction} (exact tick ${lineAlignment.exactTick} of ${lineIntervals})`
+                      : `${lineAlignment.displayFraction} (between ${lineAlignment.lowerLabel} and ${lineAlignment.upperLabel})`
+                  }
+                  onKeyDown={(e) => {
+                    if (!lineAlignment.isAligned) {
+                      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        selectTickOnCurrentGrid(lineAlignment.upperTick);
+                      } else if (
+                        e.key === 'ArrowLeft' ||
+                        e.key === 'ArrowDown'
+                      ) {
+                        e.preventDefault();
+                        selectTickOnCurrentGrid(lineAlignment.lowerTick);
+                      } else if (e.key === 'Home' || e.key === 'PageDown') {
+                        e.preventDefault();
+                        selectTickOnCurrentGrid(0);
+                      } else if (e.key === 'End' || e.key === 'PageUp') {
+                        e.preventDefault();
+                        selectTickOnCurrentGrid(lineIntervals);
+                      }
+                    }
+                  }}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    setLineTick(v);
-                    soundEngine.playHarmonicTone(280 + v * 14, 0.07);
+                    selectTickOnCurrentGrid(Math.round(v));
                   }}
                   className="prism-slider w-full"
                 />
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
-                <div className="text-xs font-mono-tech text-cyan-200">
+                <div
+                  data-testid="numberline-coordinate-summary"
+                  className="text-xs font-mono-tech text-cyan-200"
+                >
                   Selected Coordinate:{' '}
                   <span className="text-amber-300 font-bold">
-                    {lineTick}/{lineIntervals}
+                    {lineAlignment.displayFraction}
                   </span>{' '}
+                  {!lineAlignment.isAligned
+                    ? `(between ${lineAlignment.lowerLabel} and ${lineAlignment.upperLabel}) `
+                    : ''}
                   vs target {activeNumberLineConfig.targetLabel}
                 </div>
                 <button
                   type="button"
+                  data-testid="numberline-submit-btn"
+                  disabled={!lineAlignment.isAligned}
+                  aria-describedby={
+                    !lineAlignment.isAligned ? unalignedReasonId : undefined
+                  }
                   onClick={handleNumberLineCheck}
-                  className="px-4 sm:px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-extrabold text-xs tracking-wide shadow-lg hover:brightness-110 transition cursor-pointer"
+                  className={`px-4 sm:px-5 py-2.5 rounded-xl font-extrabold text-xs tracking-wide shadow-lg transition ${
+                    lineAlignment.isAligned
+                      ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 hover:brightness-110 cursor-pointer'
+                      : 'bg-slate-800 border border-slate-600 text-slate-400 opacity-70 cursor-not-allowed'
+                  }`}
                 >
                   Lock & Calibrate!
                 </button>
@@ -1398,9 +1591,13 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                             activeTransferVariant.numberLineConfig
                               .initialIntervals
                           );
-                          setLineTick(
-                            activeTransferVariant.numberLineConfig.initialTick
-                          );
+                          setLinePosition({
+                            numerator:
+                              activeTransferVariant.numberLineConfig.initialTick,
+                            denominator:
+                              activeTransferVariant.numberLineConfig
+                                .initialIntervals,
+                          });
                         } else if (activeTransferVariant?.sliderConfig) {
                           setVal1(activeTransferVariant.sliderConfig.initial);
                           setVal2(

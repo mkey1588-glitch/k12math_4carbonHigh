@@ -1,5 +1,98 @@
 import { NumberLineTransferConfig } from '../types/curriculum';
 
+export interface ExactFractionPosition {
+  numerator: number;
+  denominator: number;
+}
+
+export type NumberLineGridAlignment =
+  | {
+      isAligned: true;
+      exactTick: number;
+      intervals: number;
+      displayFraction: string;
+      preservedFraction: string;
+      percent: number;
+    }
+  | {
+      isAligned: false;
+      lowerTick: number;
+      upperTick: number;
+      lowerLabel: string;
+      upperLabel: string;
+      intervals: number;
+      displayFraction: string;
+      preservedFraction: string;
+      percent: number;
+    };
+
+/**
+ * Exact integer cross-multiplication comparison of two fractions on [0, 1].
+ * Returns -1 if a < b, 0 if a === b, and 1 if a > b.
+ */
+export function compareFractionsExact(
+  a: ExactFractionPosition,
+  b: ExactFractionPosition
+): -1 | 0 | 1 {
+  const lhs = Math.round(a.numerator) * Math.max(1, Math.round(b.denominator));
+  const rhs = Math.round(b.numerator) * Math.max(1, Math.round(a.denominator));
+  if (lhs < rhs) return -1;
+  if (lhs > rhs) return 1;
+  return 0;
+}
+
+export function areFractionsEqualExact(
+  a: ExactFractionPosition,
+  b: ExactFractionPosition
+): boolean {
+  return compareFractionsExact(a, b) === 0;
+}
+
+/**
+ * Projects an exact rational selection `numerator / denominator` onto a new
+ * `displayedIntervals` grid without rounding or mutating the learner's value:
+ * - Uses exact integer divisibility `(numerator * displayedIntervals) % denominator === 0`
+ *   to detect an exact tick match (`exactTick / displayedIntervals`).
+ * - Otherwise keeps `numerator / denominator` strictly between `lowerTick / displayedIntervals`
+ *   and `upperTick / displayedIntervals`, where `lowerTick * denominator < numerator * displayedIntervals < upperTick * denominator`.
+ */
+export function computeNumberLineAlignment(
+  position: ExactFractionPosition,
+  displayedIntervals: number
+): NumberLineGridAlignment {
+  const denom = Math.max(1, Math.round(position.denominator));
+  const numer = Math.max(0, Math.min(denom, Math.round(position.numerator)));
+  const intervals = Math.max(1, Math.round(displayedIntervals));
+  const preservedFraction = `${numer}/${denom}`;
+  const scaledNumerator = numer * intervals;
+
+  if (scaledNumerator % denom === 0) {
+    const exactTick = scaledNumerator / denom;
+    return {
+      isAligned: true,
+      exactTick,
+      intervals,
+      displayFraction: `${exactTick}/${intervals}`,
+      preservedFraction,
+      percent: (exactTick / intervals) * 100,
+    };
+  }
+
+  const lowerTick = Math.floor(scaledNumerator / denom);
+  const upperTick = lowerTick + 1;
+  return {
+    isAligned: false,
+    lowerTick,
+    upperTick,
+    lowerLabel: `${lowerTick}/${intervals}`,
+    upperLabel: `${upperTick}/${intervals}`,
+    intervals,
+    displayFraction: preservedFraction,
+    preservedFraction,
+    percent: (numer / denom) * 100,
+  };
+}
+
 export type NumberLineEvaluationReason =
   | 'exact'
   | 'wrong-unit-equivalent'

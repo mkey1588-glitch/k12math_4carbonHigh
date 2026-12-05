@@ -9,7 +9,12 @@ import {
   getUnmetPrerequisites,
   isNodeUnlocked,
 } from '../data/dependencyGraph';
-import { evaluateNumberLineSubmission } from '../data/numberLineMath';
+import {
+  areFractionsEqualExact,
+  compareFractionsExact,
+  computeNumberLineAlignment,
+  evaluateNumberLineSubmission,
+} from '../data/numberLineMath';
 import { validateCurriculumGraph } from '../data/validateCurriculum';
 import {
   ASSISTED_PRACTICE_SHARDS,
@@ -204,6 +209,89 @@ describe('Number-Line Equivalent-Fraction Math & Diagnostics', () => {
     expect(evaluateNumberLineSubmission(ch1Line, 8, 12).reason).toBe(
       'wrong-unit-equivalent'
     );
+  });
+
+  it('preserves exact fraction positions across partition switches (5/12 -> fourths -> twelfths, 4/9 -> sixths -> ninths, deliberate 2/4 -> 6/12, and aligned 9/12 <-> 3/4 <-> 6/8 <-> 12/16)', () => {
+    // 1. 5/12 -> fourths (between 1/4 and 2/4) -> twelfths (exact tick 5 -> 5/12)
+    const pos5Twelfths = { numerator: 5, denominator: 12 };
+    const onFourths = computeNumberLineAlignment(pos5Twelfths, 4);
+    expect(onFourths.isAligned).toBe(false);
+    if (!onFourths.isAligned) {
+      expect(onFourths.displayFraction).toBe('5/12');
+      expect(onFourths.lowerLabel).toBe('1/4');
+      expect(onFourths.upperLabel).toBe('2/4');
+      expect(
+        compareFractionsExact({ numerator: 1, denominator: 4 }, pos5Twelfths)
+      ).toBe(-1);
+      expect(
+        compareFractionsExact(pos5Twelfths, { numerator: 2, denominator: 4 })
+      ).toBe(-1);
+    }
+
+    const backOnTwelfths = computeNumberLineAlignment(pos5Twelfths, 12);
+    expect(backOnTwelfths.isAligned).toBe(true);
+    if (backOnTwelfths.isAligned) {
+      expect(backOnTwelfths.exactTick).toBe(5);
+      expect(backOnTwelfths.displayFraction).toBe('5/12');
+    }
+
+    // Deliberately choosing 2/4 on fourths then switching to twelfths gives 6/12
+    const deliberate2Fourths = { numerator: 2, denominator: 4 };
+    expect(
+      areFractionsEqualExact(deliberate2Fourths, {
+        numerator: 6,
+        denominator: 12,
+      })
+    ).toBe(true);
+    const twoFourthsOnTwelfths = computeNumberLineAlignment(
+      deliberate2Fourths,
+      12
+    );
+    expect(twoFourthsOnTwelfths).toMatchObject({
+      isAligned: true,
+      exactTick: 6,
+      displayFraction: '6/12',
+    });
+
+    // 2. 4/9 on ninths -> sixths (between 2/6 and 3/6) -> back to ninths (exact tick 4 -> 4/9)
+    const pos4Ninths = { numerator: 4, denominator: 9 };
+    const onSixths = computeNumberLineAlignment(pos4Ninths, 6);
+    expect(onSixths.isAligned).toBe(false);
+    if (!onSixths.isAligned) {
+      expect(onSixths.displayFraction).toBe('4/9');
+      expect(onSixths.lowerLabel).toBe('2/6');
+      expect(onSixths.upperLabel).toBe('3/6');
+      expect(
+        compareFractionsExact({ numerator: 2, denominator: 6 }, pos4Ninths)
+      ).toBe(-1);
+      expect(
+        compareFractionsExact(pos4Ninths, { numerator: 3, denominator: 6 })
+      ).toBe(-1);
+    }
+
+    const backOnNinths = computeNumberLineAlignment(pos4Ninths, 9);
+    expect(backOnNinths).toMatchObject({
+      isAligned: true,
+      exactTick: 4,
+      displayFraction: '4/9',
+    });
+
+    // 3. Aligned sequence 9/12 -> 3/4 -> 6/8 -> 12/16 -> 9/12
+    const pos9Twelfths = { numerator: 9, denominator: 12 };
+    const alignedLabels = [12, 4, 8, 16, 12].map((intervals) => {
+      const aligned = computeNumberLineAlignment(pos9Twelfths, intervals);
+      expect(aligned.isAligned).toBe(true);
+      if (aligned.isAligned) {
+        expect(
+          areFractionsEqualExact(pos9Twelfths, {
+            numerator: aligned.exactTick,
+            denominator: intervals,
+          })
+        ).toBe(true);
+      }
+      return aligned.displayFraction;
+    });
+    expect(alignedLabels).toEqual(['9/12', '3/4', '6/8', '12/16', '9/12']);
   });
 });
 

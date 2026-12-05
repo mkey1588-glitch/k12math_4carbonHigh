@@ -80,14 +80,27 @@
   animation: pulseGlow 3s ease-in-out infinite;
 }
 
-/* Range input styling for 3D & 2D labs */
+/* Accessible visible focus rings across buttons, selects, tabs, and range controls */
+button:focus-visible,
+select:focus-visible,
+input:not([type="range"]):focus-visible,
+[role="tab"]:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+/* Range input styling for 3D, 2D, and Challenge Arena sliders */
 input[type="range"].prism-slider {
   -webkit-appearance: none;
   appearance: none;
   height: 6px;
   border-radius: 999px;
   background: rgba(51, 65, 85, 0.8);
-  outline: none;
+}
+
+input[type="range"].prism-slider:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 6px;
 }
 
 input[type="range"].prism-slider::-webkit-slider-thumb {
@@ -100,7 +113,14 @@ input[type="range"].prism-slider::-webkit-slider-thumb {
   border: 2px solid #0f172a;
   box-shadow: 0 0 12px rgba(251, 191, 36, 0.7);
   cursor: pointer;
-  transition: transform 0.15s ease;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+input[type="range"].prism-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 3px #020617,
+    0 0 0 5px #38bdf8,
+    0 0 14px rgba(251, 191, 36, 0.85);
 }
 
 input[type="range"].prism-slider::-webkit-slider-thumb:hover {

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('PRISMIA Production Browser Acceptance & Regression Suite (v2)', () => {
+test.describe('PRISMIA Production Browser Acceptance & Regression Suite (v4)', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       if (!window.sessionStorage.getItem('__test_keep_storage')) {
@@ -521,5 +521,181 @@ test.describe('PRISMIA Production Browser Acceptance & Regression Suite (v2)', (
     await page.getByLabel('Rectangle Count (N)').fill('40');
     await expect(page.getByTestId('riemann-approx-value')).toHaveText('7.9988');
     await expect(page.getByTestId('riemann-exact-value')).toContainText('8');
+  });
+
+  test('v4 AC1–AC3 (390x844 Keyboard & Touch): preserves exact 5/12 & 4/9 across partition switches, disables unaligned assessment without spending attempts, verifies 9/12->3/4->6/8->12/16->9/12, focus ring & zero overflow', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    await page.goto('/');
+
+    const assertNoHorizontalOverflow = async () => {
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+      );
+      expect(overflow).toBe(false);
+    };
+
+    // Open Unit Fractions & Equivalence -> Challenge Arena -> Trial 2 -> Hint -> Try Number-Line Transfer
+    await page
+      .getByRole('button', { name: 'Open Unit Fractions & Equivalence' })
+      .tap();
+    await page.getByRole('tab', { name: /4\. Challenge Arena/i }).tap();
+    await page
+      .getByRole('tab', { name: /Trial 2: Harmonic Measure Calibration/i })
+      .tap();
+    await page.getByRole('button', { name: /Need a Hint\?/i }).tap();
+    await page.getByTestId('launch-numberline-transfer-btn').tap();
+
+    const posSlider = page.getByLabel('Number-Line Position');
+    const marker = page.getByTestId('numberline-active-marker');
+    const readout = page.getByTestId('numberline-selected-readout');
+    const alignmentStatus = page.getByTestId('numberline-alignment-status');
+    const submitBtn = page.getByTestId('numberline-submit-btn');
+
+    // Verify visible focus indicator on Number-Line Position when keyboard focused
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(posSlider).toBeFocused();
+    const outlineStyle = await posSlider.evaluate(
+      (el) => window.getComputedStyle(el).outlineStyle
+    );
+    expect(outlineStyle).toBe('solid');
+
+    // Initial 5/12 on 12 equal intervals
+    await expect(posSlider).toHaveValue('5');
+    await expect(marker).toHaveAttribute('data-position', '5/12');
+    await expect(marker).toHaveText('5/12');
+    await expect(readout).toHaveText('5/12');
+    await expect(submitBtn).toBeEnabled();
+    await assertNoHorizontalOverflow();
+
+    // 1. Switch to fourths by touch (.tap()) -> stays at exact 5/12, strictly between 1/4 and 2/4!
+    await page.getByTestId('partition-option-4').tap();
+    await expect(marker).toHaveAttribute('data-position', '5/12');
+    await expect(marker).toHaveAttribute('data-aligned', 'false');
+    await expect(marker).toHaveText('5/12');
+    await expect(readout).toHaveText('5/12');
+    await expect(posSlider).toHaveAttribute(
+      'aria-valuetext',
+      '5/12 (between 1/4 and 2/4)'
+    );
+    await expect(alignmentStatus).toContainText(
+      '5/12 stays at its exact position strictly between 1/4 and 2/4'
+    );
+    await expect(page.getByTestId('numberline-unaligned-notice')).toContainText(
+      'Unaligned Preview Unavailable for Assessment'
+    );
+    await expect(submitBtn).toBeDisabled();
+    await assertNoHorizontalOverflow();
+
+    // Previewing / changing partitions does NOT spend an attempt, mark a hint, or award evidence
+    await expect(page.getByTestId('challenge-mode-eyebrow')).toContainText(
+      'Fresh Number-Line Transfer (5 of 5 Unseen)'
+    );
+    await expect(page.getByTestId('header-stars-counter')).toContainText('0/72');
+    await expect(page.getByTestId('header-shards-counter')).toContainText('120');
+
+    // Returning to twelfths restores exact 5/12 tick
+    await page.getByTestId('partition-option-12').tap();
+    await expect(posSlider).toHaveValue('5');
+    await expect(marker).toHaveAttribute('data-position', '5/12');
+    await expect(marker).toHaveAttribute('data-aligned', 'true');
+    await expect(readout).toHaveText('5/12');
+    await expect(submitBtn).toBeEnabled();
+
+    // Deliberately choosing 2/4 on fourths (via touch on tick 2) then switching to twelfths gives 6/12
+    await page.getByTestId('partition-option-4').tap();
+    await expect(marker).toHaveAttribute('data-position', '5/12');
+    await page.getByTestId('numberline-tick-2').tap();
+    await expect(marker).toHaveAttribute('data-position', '2/4');
+    await expect(readout).toHaveText('2/4');
+    await expect(submitBtn).toBeEnabled();
+
+    await page.getByTestId('partition-option-12').tap();
+    await expect(posSlider).toHaveValue('6');
+    await expect(marker).toHaveAttribute('data-position', '6/12');
+    await expect(readout).toHaveText('6/12');
+
+    // 2. Aligned sequence 9/12 -> 3/4 -> 6/8 -> 12/16 -> 9/12 (and first unaided 9/12 awards once!)
+    await posSlider.focus();
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('ArrowRight'); // 6 -> 9
+    }
+    await expect(marker).toHaveAttribute('data-position', '9/12');
+    await expect(readout).toHaveText('9/12');
+
+    await page.getByLabel('Requested unit intervals').selectOption('4');
+    await expect(marker).toHaveAttribute('data-position', '3/4');
+    await expect(readout).toHaveText('3/4');
+
+    await page.getByLabel('Requested unit intervals').selectOption('8');
+    await expect(marker).toHaveAttribute('data-position', '6/8');
+    await expect(readout).toHaveText('6/8');
+
+    await page.getByLabel('Requested unit intervals').selectOption('16');
+    await expect(marker).toHaveAttribute('data-position', '12/16');
+    await expect(readout).toHaveText('12/16');
+
+    await page.getByLabel('Requested unit intervals').selectOption('12');
+    await expect(marker).toHaveAttribute('data-position', '9/12');
+    await expect(readout).toHaveText('9/12');
+
+    // Still 0 attempts spent during all partition previews -> first unaided 9/12 submission awards +1 Assessed Star!
+    await submitBtn.tap();
+    await expect(page.getByTestId('challenge-outcome-banner')).toContainText(
+      'Fresh Independent Evidence Newly Awarded! (+1 Assessed Star, +60 Insight Shards)'
+    );
+    await expect(page.getByTestId('header-stars-counter')).toContainText('1/72');
+    await expect(page.getByTestId('header-shards-counter')).toContainText('180');
+
+    // 3. Check 4/9 on ninths line (Trial 1) -> switch to sixths (between 2/6 and 3/6) -> back to ninths (4/9) -> 6/9 awards once
+    await page
+      .getByRole('tab', { name: /Trial 1: Equivalent Elixir Calibration/i })
+      .tap();
+    await page.getByRole('button', { name: /Need a Hint\?/i }).tap();
+    await page.getByTestId('launch-numberline-transfer-btn').tap();
+
+    await expect(posSlider).toHaveValue('3');
+    await posSlider.focus();
+    await page.keyboard.press('ArrowRight'); // 3/9 -> 4/9
+    await expect(marker).toHaveAttribute('data-position', '4/9');
+    await expect(readout).toHaveText('4/9');
+
+    // Switch to sixths via keyboard on partition button -> stays 4/9 between 2/6 and 3/6
+    const sixthsBtn = page.getByTestId('partition-option-6');
+    await sixthsBtn.focus();
+    await page.keyboard.press('Enter');
+    await expect(marker).toHaveAttribute('data-position', '4/9');
+    await expect(marker).toHaveAttribute('data-aligned', 'false');
+    await expect(readout).toHaveText('4/9');
+    await expect(alignmentStatus).toContainText(
+      '4/9 stays at its exact position strictly between 2/6 and 3/6'
+    );
+    await expect(submitBtn).toBeDisabled();
+    await assertNoHorizontalOverflow();
+
+    // Switch back to ninths via keyboard -> restores exact 4/9 tick
+    const ninthsBtn = page.getByTestId('partition-option-9');
+    await ninthsBtn.focus();
+    await page.keyboard.press('Enter');
+    await expect(posSlider).toHaveValue('4');
+    await expect(marker).toHaveAttribute('data-position', '4/9');
+    await expect(marker).toHaveAttribute('data-aligned', 'true');
+    await expect(submitBtn).toBeEnabled();
+
+    // Advance 4/9 -> 6/9 and submit -> earns second Assessed Star!
+    await posSlider.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(marker).toHaveAttribute('data-position', '6/9');
+    await submitBtn.tap();
+    await expect(page.getByTestId('header-stars-counter')).toContainText('2/72');
+
+    await context.close();
   });
 });
